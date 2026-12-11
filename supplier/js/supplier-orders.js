@@ -17,7 +17,7 @@ async function loadOrders() {
   renderTabs();
   await fetchAndRender();
 
-  const socket = io();
+  const socket = getSocket();
   socket.emit('join:user', supplierId);
   socket.on('order:assigned', () => { Sound.newOrder(); UI.toast('New delivery assigned to you', { type: 'success' }); fetchAndRender(); });
   socket.on('order:statusChanged', () => fetchAndRender());

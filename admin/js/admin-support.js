@@ -57,7 +57,7 @@ async function loadSupport() {
   // socket event — we just re-fetch whichever list is currently open, so a
   // customer message pinging in while you're on the Suppliers tab quietly
   // updates that badge/count next time you switch, without interrupting you.
-  const socket = io();
+  const socket = getSocket();
   socket.emit('join:admin');
   socket.on('support:message', (msg) => {
     fetchAndRenderConversations();

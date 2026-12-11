@@ -25,7 +25,7 @@ async function loadSupplierSupport() {
   chatInput.addEventListener('input', () => autoGrow(chatInput));
 
   // Live updates: admin replies appear instantly without refreshing.
-  const socket = io();
+  const socket = getSocket();
   socket.emit('join:user', currentUser._id);
   socket.on('support:message', (msg) => {
     if (msg.user === currentUser._id || msg.user?._id === currentUser._id) {

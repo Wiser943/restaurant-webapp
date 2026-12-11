@@ -76,6 +76,21 @@ function foodSubtotal() {
   return cart.items.reduce((sum, line) => sum + lineTotal(line), 0);
 }
 
+const CHECKOUT_STEPS = [
+  { n: 1, label: 'Delivery' },
+  { n: 2, label: 'Payment' },
+  { n: 3, label: 'Review' },
+];
+let currentStep = 1;
+
+function summaryLinesHtml() {
+  return cart.items.map((line) => `
+    <div class="co-line">
+      <span>${line.quantity} × ${escapeHtmlLocal(line.menuItem?.name || 'Item')}${line.extras?.length ? `<br><span class="helper-text" style="font-size:11.5px;">${line.extras.map((e) => `+ ${e.quantity} × ${escapeHtmlLocal(e.name)}`).join(', ')}</span>` : ''}</span>
+      <span style="font-family:var(--font-mono);">${currency(lineTotal(line))}</span>
+    </div>`).join('');
+}
+
 function renderCheckout() {
   const container = document.getElementById('checkout-content');
 
@@ -87,63 +102,169 @@ function renderCheckout() {
   const total = cart.items.reduce((sum, line) => sum + lineTotal(line), 0);
 
   container.innerHTML = `
-    ${renderKitchenNotice()}
-    <div class="card" style="padding:16px; margin-bottom:20px;">
-      <p class="eyebrow" style="margin-bottom:10px;">Order summary</p>
-      ${cart.items.map((line) => `
-        <div style="display:flex; justify-content:space-between; padding:6px 0; font-size:14px;">
-          <span>${line.quantity} × ${line.menuItem?.name || 'Item'}${line.extras?.length ? `<br><span class="helper-text" style="font-size:11.5px;">${line.extras.map((e) => `+ ${e.quantity} × ${e.name}`).join(', ')}</span>` : ''}</span>
-          <span style="font-family:var(--font-mono);">${currency(lineTotal(line))}</span>
+    <div class="co-layout">
+      <div class="co-main">
+        <ol class="co-steps" id="co-steps" aria-label="Checkout steps">
+          ${CHECKOUT_STEPS.map((st) => `
+            <li class="co-step" data-step="${st.n}">
+              <button type="button" class="co-step-btn" data-goto="${st.n}"><span class="co-step-num">${st.n}</span><span class="co-step-label">${st.label}</span></button>
+            </li>`).join('')}
+        </ol>
+
+        ${renderKitchenNotice()}
+
+        <!-- STEP 1: where and when -->
+        <section class="co-panel" data-panel="1">
+          <h2 class="co-panel-title">Where should we deliver?</h2>
+          <div class="card co-card">
+            <p class="eyebrow" style="margin-bottom:10px;">Delivery address <span class="error-text" style="font-size:12px;">*required</span></p>
+            <div id="address-picker"></div>
+          </div>
+          <div class="card co-card" id="delivery-wrap"></div>
+          <div class="card co-card" id="schedule-wrap"></div>
+        </section>
+
+        <!-- STEP 2: how you pay, tip, notes -->
+        <section class="co-panel" data-panel="2" hidden>
+          <h2 class="co-panel-title">How would you like to pay?</h2>
+          <div class="card co-card" id="payment-method-wrap"></div>
+          <div class="card co-card" id="tip-wrap"></div>
+          <div class="field">
+            <label for="description">Anything else we should know? (optional)</label>
+            <textarea id="description" rows="2" placeholder="e.g. no onions please, extra spicy…"></textarea>
+            <span class="helper-text">If your request changes the price, we'll update your total and let you know once we review your order.</span>
+          </div>
+        </section>
+
+        <!-- STEP 3: check it, promo, total -->
+        <section class="co-panel" data-panel="3" hidden>
+          <h2 class="co-panel-title">Review your order</h2>
+          <div class="card co-card co-summary-inline">
+            <p class="eyebrow" style="margin-bottom:10px;">Order summary</p>
+            ${summaryLinesHtml()}
+          </div>
+          <div class="card co-card"><div class="co-recap" id="co-recap"></div></div>
+          <div class="card co-card" id="coupon-wrap"></div>
+          <div class="ticket-tear"></div>
+          <div id="totals-breakdown"></div>
+          <div class="cart-total" id="total-row">
+            <span>Total due</span>
+            <span class="price total-display" style="font-size:20px;" id="total-display">${currency(total)}</span>
+          </div>
+          <p class="error-text" id="error-text" style="display:none;"></p>
+          <p class="helper-text" style="margin-top:10px; text-align:center;">
+            We'll review your order first. You'll see payment details (or your "pay on delivery" confirmation) as soon as it's approved.
+          </p>
+        </section>
+
+        <p class="error-text" id="step-error" style="display:none;"></p>
+        <div class="co-nav">
+          <button type="button" class="btn btn-ghost" id="back-btn">Back</button>
+          <button type="button" class="btn btn-primary" id="submit-btn">Continue</button>
         </div>
-      `).join('')}
+      </div>
+
+      <aside class="co-aside" aria-label="Your order">
+        <div class="card co-card">
+          <p class="eyebrow" style="margin-bottom:10px;">Your order</p>
+          ${summaryLinesHtml()}
+          <div class="ticket-tear"></div>
+          <div id="aside-breakdown"></div>
+          <div class="cart-total"><span>Total</span><span class="price total-display" style="font-size:18px;">${currency(total)}</span></div>
+        </div>
+      </aside>
     </div>
-
-    <div class="card" style="padding:16px; margin-bottom:20px;" id="coupon-wrap"></div>
-
-    <div class="card" style="padding:16px; margin-bottom:20px;">
-      <p class="eyebrow" style="margin-bottom:10px;">Delivery address <span class="error-text" style="font-size:12px;">*required</span></p>
-      <div id="address-picker"></div>
-    </div>
-
-    <div class="card" style="padding:16px; margin-bottom:20px;" id="delivery-wrap"></div>
-
-    <div class="card" style="padding:16px; margin-bottom:20px;" id="payment-method-wrap"></div>
-
-    <div class="card" style="padding:16px; margin-bottom:20px;" id="schedule-wrap"></div>
-
-    <div class="card" style="padding:16px; margin-bottom:20px;" id="tip-wrap"></div>
-
-    <div class="field">
-      <label for="description">Anything else we should know? (optional)</label>
-      <textarea id="description" rows="2" placeholder="e.g. no onions please, extra spicy…"></textarea>
-      <span class="helper-text">If your request changes the price, we'll update your total and let you know once we review your order.</span>
-    </div>
-
-    <div class="ticket-tear"></div>
-
-    <div id="totals-breakdown"></div>
-    <div class="cart-total" style="margin-bottom:16px;" id="total-row">
-      <span>Total due</span>
-      <span class="price" style="font-size:20px;" id="total-display">${currency(total)}</span>
-    </div>
-
-    <p class="error-text" id="error-text" style="display:none;"></p>
-
-    <button class="btn btn-primary btn-block" id="submit-btn">Submit order for review</button>
-    <p class="helper-text" style="margin-top:10px; text-align:center;">
-      We'll review your order first — you'll see payment details (or your "pay on delivery" confirmation) as soon as it's approved.
-    </p>
   `;
 
   renderCouponCard();
   renderAddressPicker();
-  renderDeliveryCard(); // separate function so re-runs (after locating/quoting) don't wipe the form above
+  renderDeliveryCard(); // separate function so re-runs (after quoting) don't wipe the form above
   renderPaymentMethod();
   renderScheduleCard();
   renderTipCard();
   updateTotalDisplay();
 
-  document.getElementById('submit-btn').addEventListener('click', placeOrder);
+  document.getElementById('submit-btn').addEventListener('click', onPrimary);
+  document.getElementById('back-btn').addEventListener('click', () => showStep(currentStep - 1));
+  container.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => {
+    const target = Number(b.dataset.goto);
+    if (target < currentStep) showStep(target); // jumping back is always fine; forward goes through Continue
+  }));
+  showStep(1, { scroll: false });
+}
+
+// ---- Steps ----
+
+function showStep(n, { scroll = true } = {}) {
+  currentStep = Math.max(1, Math.min(CHECKOUT_STEPS.length, n));
+  document.querySelectorAll('.co-panel').forEach((p) => { p.hidden = Number(p.dataset.panel) !== currentStep; });
+  document.querySelectorAll('.co-step').forEach((el) => {
+    const n2 = Number(el.dataset.step);
+    el.classList.toggle('current', n2 === currentStep);
+    el.classList.toggle('done', n2 < currentStep);
+    const btn = el.querySelector('.co-step-btn');
+    btn.disabled = n2 >= currentStep;
+    if (n2 === currentStep) btn.setAttribute('aria-current', 'step'); else btn.removeAttribute('aria-current');
+  });
+  const back = document.getElementById('back-btn');
+  const primary = document.getElementById('submit-btn');
+  back.style.visibility = currentStep === 1 ? 'hidden' : 'visible';
+  primary.textContent = currentStep === CHECKOUT_STEPS.length ? 'Submit order for review' : 'Continue';
+  primary.disabled = false;
+  const err = document.getElementById('step-error');
+  if (err) err.style.display = 'none';
+  if (currentStep === 3) renderRecap();
+  if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// One-line recap of the earlier choices so people can sanity-check on the last step.
+function renderRecap() {
+  const el = document.getElementById('co-recap');
+  if (!el) return;
+  const a = selectedAddress();
+  const rows = [];
+  if (a) rows.push(`<i class="fa-solid fa-location-dot"></i> ${escapeHtmlLocal(a.label || 'Address')}: ${escapeHtmlLocal(a.address)}`);
+  rows.push(scheduleMode === 'later' && scheduledForValue
+    ? `<i class="fa-regular fa-clock"></i> Scheduled for ${new Date(scheduledForValue).toLocaleString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`
+    : '<i class="fa-regular fa-clock"></i> As soon as possible');
+  rows.push(paymentMethod === 'pay_on_delivery'
+    ? '<i class="fa-solid fa-hand-holding-dollar"></i> Pay after delivery'
+    : '<i class="fa-solid fa-building-columns"></i> Bank transfer after approval');
+  el.innerHTML = rows.map((r) => `<p class="co-recap-row">${r}</p>`).join('') + '<p class="co-recap-edit"><a href="#" id="recap-edit-1">Change</a></p>';
+  document.getElementById('recap-edit-1').addEventListener('click', (e) => { e.preventDefault(); showStep(1); });
+}
+
+// Returns an error message (and where to look) or null when the step is fine.
+function checkStep(n) {
+  if (n === 1) {
+    if (!selectedAddressId) return { msg: 'Please choose (or add) a delivery address.', el: 'address-picker' };
+    if (!isPinned(selectedAddress())) return { msg: 'Please pin your delivery address on the map first, so we can work out delivery.', el: 'delivery-wrap' };
+    if (deliveryState === 'quoting') return { msg: 'One moment, we are still working out your delivery fee.', el: 'delivery-wrap' };
+    if (scheduleMode === 'later' && !scheduledForValue) return { msg: 'Please pick a delivery time, or switch back to "As soon as possible".', el: 'schedule-wrap' };
+    if (siteStatus && !siteStatus.status.open && scheduleMode !== 'later') {
+      return { msg: siteStatus.status.paused
+        ? `${siteStatus.status.message || "We're not taking orders right now."}`
+        : `We're closed right now${siteStatus.status.message ? `. ${siteStatus.status.message}` : ''}. Choose "Schedule for later" to book for when we are open.`, el: 'schedule-wrap' };
+    }
+  }
+  return null;
+}
+
+function onPrimary() {
+  const stepErr = document.getElementById('step-error');
+  stepErr.style.display = 'none';
+  if (currentStep < CHECKOUT_STEPS.length) {
+    const problem = checkStep(currentStep);
+    if (problem) {
+      stepErr.textContent = problem.msg;
+      stepErr.style.display = 'block';
+      document.getElementById(problem.el)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    showStep(currentStep + 1);
+    return;
+  }
+  placeOrder();
 }
 
 // Closed / paused / busy banner at the top of checkout.
@@ -442,15 +563,15 @@ function renderDeliveryCard() {
 }
 
 function updateTotalDisplay() {
-  const totalEl = document.getElementById('total-display');
-  if (!totalEl) return;
+  const totalEls = document.querySelectorAll('.total-display');
+  if (!totalEls.length) return;
 
   const subtotal = foodSubtotal();
   const discount = discountAmount();
   const deliveryFee = deliveryQuote?.fee || 0;
   const total = Math.max(0, subtotal - discount) + deliveryFee + tipAmount;
 
-  totalEl.textContent = currency(total);
+  totalEls.forEach((el) => { el.textContent = currency(total); });
 
   const breakdownEl = document.getElementById('totals-breakdown');
   if (breakdownEl) {
@@ -461,6 +582,8 @@ function updateTotalDisplay() {
     if (deliveryFee > 0) rows.push(row('Delivery', currency(deliveryFee)));
     if (tipAmount > 0) rows.push(row('Rider tip', currency(tipAmount)));
     breakdownEl.innerHTML = rows.length ? `${rows.join('')}<div style="height:6px;"></div>` : '';
+    const asideEl = document.getElementById('aside-breakdown');
+    if (asideEl) asideEl.innerHTML = rows.join('');
   }
 }
 
@@ -507,24 +630,14 @@ async function placeOrder() {
   const errorText = document.getElementById('error-text');
   errorText.style.display = 'none';
 
-  if (!selectedAddressId) {
-    errorText.textContent = 'Please choose (or add) a delivery address.';
-    errorText.style.display = 'block';
-    document.getElementById('address-picker').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    return;
-  }
-
-  if (!isPinned(selectedAddress())) {
-    errorText.textContent = 'Please pin your delivery address on the map first, so we can work out delivery.';
-    errorText.style.display = 'block';
-    document.getElementById('delivery-wrap').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    return;
-  }
-
-  if (scheduleMode === 'later' && !scheduledForValue) {
-    errorText.textContent = 'Please pick a delivery time, or switch back to "As soon as possible".';
-    errorText.style.display = 'block';
-    document.getElementById('schedule-wrap').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  // Re-check everything from step 1 in case something changed (e.g. the
+  // kitchen closed while they were choosing). If so, send them back there.
+  const problem = checkStep(1);
+  if (problem) {
+    showStep(1);
+    const stepErr = document.getElementById('step-error');
+    stepErr.textContent = problem.msg;
+    stepErr.style.display = 'block';
     return;
   }
 
@@ -556,6 +669,7 @@ async function placeOrder() {
     errorText.style.display = 'block';
     btn.disabled = false;
     btn.textContent = 'Submit order for review';
+    errorText.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 }
 

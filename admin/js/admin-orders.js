@@ -39,7 +39,7 @@ async function loadOrders() {
   fetchAndRender();
 
   // Live: new orders + status changes appear instantly without refreshing
-  const socket = io();
+  const socket = getSocket();
   socket.emit('join:admin');
   socket.on('order:new', () => { Sound.newOrder(); UI.toast('New order received', { type: 'success' }); fetchAndRender(); });
   socket.on('order:updated', () => fetchAndRender());

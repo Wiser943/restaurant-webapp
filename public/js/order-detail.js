@@ -360,6 +360,8 @@ function render() {
     <h1 class="display" style="margin-bottom:20px;">${heading}</h1>
     ${order.scheduledFor ? `<p class="helper-text" style="margin:-12px 0 16px;"><i class="fa-regular fa-clock"></i> Scheduled for ${new Date(order.scheduledFor).toLocaleString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>` : ''}
 
+    <div class="order-cols">
+    <div class="order-main">
     ${showTracker ? `
       ${renderTimeline(steps, currentStepIndex)}
       ${renderDeliveryBanner()}
@@ -370,6 +372,8 @@ function render() {
         <p class="helper-text" style="margin:0 0 4px;">Your note to us</p>
         <p style="margin:0; font-size:14px;">${order.notes}</p>
       </div>` : ''}
+    </div>
+    <div class="order-side">
     <div class="card" style="padding:16px; margin-top:16px;">
       <p class="helper-text" style="margin:0 0 8px;"><i class="fa-solid fa-location-dot"></i> ${order.deliveryAddress || ''}</p>
       ${order.deliveryNote ? `<p class="helper-text" style="margin:0 0 8px;"><i class="fa-regular fa-message"></i> Rider note: ${order.deliveryNote}</p>` : ''}
@@ -408,6 +412,8 @@ function render() {
     ` : ''}
     <a href="support.html?order=${encodeURIComponent(order.orderNumber || '')}" class="btn btn-ghost btn-block" style="margin-top:16px;"><i class="fa-regular fa-comment-dots"></i> Have an issue? Message support</a>
     <button id="reorder-btn" class="btn btn-primary btn-block" style="margin-top:10px;"><i class="fa-solid fa-rotate-right"></i> Reorder these items</button>
+    </div>
+    </div>
   `;
 
   document.getElementById('reorder-btn').addEventListener('click', reorderItems);

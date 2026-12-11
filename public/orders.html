@@ -140,7 +140,7 @@
     (async () => {
       let me;
       try { me = await api.get('/auth/me'); } catch (e) { return; }
-      const socket = io();
+      const socket = getSocket();
       socket.emit('join:user', me.user._id);
       socket.on('order:statusChanged', loadOrders);
       socket.on('order:updated', loadOrders);

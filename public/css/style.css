@@ -2685,3 +2685,150 @@ body.no-scroll { overflow: hidden; }
 .rw-tier:not(:disabled):hover { border-color: var(--orange); }
 .rw-tier strong { font-size: 15px; }
 .rw-code { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; margin-bottom: 10px; }
+
+/* ============================================================
+   Checkout steps + desktop layouts
+   ============================================================ */
+
+/* ---- Checkout wizard ---- */
+.co-layout { display: block; }
+.co-steps { display: flex; gap: 6px; list-style: none; margin: 0 0 18px; padding: 0; }
+.co-step { flex: 1; min-width: 0; }
+.co-step-btn {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
+  padding: 10px 6px; background: none; border: none; border-bottom: 3px solid var(--glass-border-strong);
+  color: var(--ink-faint); font: inherit; font-size: 14px; cursor: default;
+}
+.co-step.current .co-step-btn { border-color: var(--orange); color: var(--ink); font-weight: 600; }
+.co-step.done .co-step-btn { border-color: var(--orange); color: var(--ink-muted); cursor: pointer; }
+.co-step-num {
+  width: 22px; height: 22px; border-radius: 50%; flex: 0 0 22px; font-size: 12px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 2px solid currentColor;
+}
+.co-step.current .co-step-num { background: var(--orange); border-color: var(--orange); color: #1b1108; }
+.co-step.done .co-step-num { background: var(--orange); border-color: var(--orange); color: #1b1108; }
+.co-step.done .co-step-num::before { content: '\f00c'; font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 10px; }
+.co-step.done .co-step-num { font-size: 0; }
+.co-panel[hidden] { display: none; }
+.co-panel-title { font-family: var(--font-display); font-size: 22px; margin: 4px 0 14px; }
+.co-card { padding: 16px; margin-bottom: 16px; }
+.co-line { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 14px; }
+.co-recap-row { margin: 0 0 8px; font-size: 14px; color: var(--ink-muted); display: flex; gap: 10px; }
+.co-recap-row i { color: var(--orange); width: 16px; text-align: center; margin-top: 3px; }
+.co-recap-edit { margin: 0; font-size: 13px; }
+.co-recap-edit a { color: var(--orange-soft); }
+.co-aside { display: none; }
+
+/* Back / Continue stay in reach at the bottom of the screen */
+.co-nav {
+  position: sticky; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 20;
+  display: flex; gap: 10px; margin-top: 18px; padding: 10px;
+  border-radius: 999px; border: 1px solid var(--glass-border-strong);
+  background: var(--bg-2); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+.co-nav .btn { margin: 0; }
+.co-nav #submit-btn { flex: 1; }
+
+/* ---- Desktop (1024px and up) ---- */
+@media (min-width: 1024px) {
+  /* Checkout: steps on the left, running order summary on the right */
+  .co-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 36px; align-items: start; }
+  .co-aside { display: block; position: sticky; top: 84px; }
+  .co-summary-inline { display: none; }
+  .co-nav { border-radius: var(--radius-md); background: transparent; border: none; box-shadow: none; padding: 0; position: static; }
+  .co-nav .btn { min-width: 150px; }
+  .co-nav #submit-btn { flex: 0 1 auto; margin-left: auto; }
+
+  /* Cart: items left, total + checkout button right */
+  #cart-content:has(.cart-list) {
+    display: grid; grid-template-columns: minmax(0, 1fr) 340px; column-gap: 32px; align-items: start;
+  }
+  #cart-content:has(.cart-list) .cart-list { grid-column: 1; grid-row: 1 / span 3; }
+  #cart-content:has(.cart-list) > :not(.cart-list) { grid-column: 2; }
+  #cart-content:has(.cart-list) > .ticket-tear { margin-top: 0; }
+
+  /* Order page: progress/payment on the left, receipt on the right */
+  .order-cols { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 32px; align-items: start; }
+  .order-side > .card:first-child { margin-top: 0 !important; }
+
+  /* Offers: two cards across */
+  .offer-list { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+
+  .container[data-w="read"] { max-width: 720px !important; }
+}
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .container[data-w="read"] { max-width: 640px !important; }
+}
+
+/* ============================================================
+   Home polish: calmer banner motion, even spacing, no scrollbars
+   ============================================================ */
+
+:root { --gutter: 20px; }
+
+/* ---- Banners: the old ring rotated a whole rectangle, which showed up as a
+   diagonal orange line sweeping across the card. Now the border and a soft
+   glow simply breathe in and out. ---- */
+.banner::before {
+  background: linear-gradient(135deg, var(--orange), rgba(255, 138, 61, 0.12) 45%, rgba(255, 138, 61, 0.12) 60%, var(--orange-soft));
+  opacity: 0.55;
+  animation: bannerBorderGlow 3.6s ease-in-out infinite;
+}
+.banner::after {
+  animation: bannerGlowBreath 4.2s ease-in-out infinite;
+}
+.banner-img {
+  animation: bannerImgFloat 6s ease-in-out infinite;
+}
+@keyframes bannerBorderGlow {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+@keyframes bannerGlowBreath {
+  0%, 100% { transform: scale(1); opacity: 0.55; }
+  50% { transform: scale(1.2); opacity: 1; }
+}
+@keyframes bannerImgFloat {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-4px) scale(1.03); }
+}
+/* Stagger the glow so several banners don't pulse in lockstep */
+.banner-strip .banner:nth-child(2)::before,
+.banner-strip .banner:nth-child(2)::after { animation-delay: -1.4s; }
+.banner-strip .banner:nth-child(3)::before,
+.banner-strip .banner:nth-child(3)::after { animation-delay: -2.8s; }
+
+/* ---- Horizontal strips: start inset by the page gutter, not flush left.
+   (With mandatory snapping the first banner snapped to the screen edge and
+   ignored the padding.) ---- */
+.banner-strip { scroll-snap-type: x proximity; scroll-padding-inline: var(--gutter); }
+.cat-row { scroll-padding-inline: var(--gutter); }
+
+/* ---- Even vertical rhythm on the home page ---- */
+.greeting-row { padding: 14px var(--gutter) 16px; }
+.search-bar { margin: 0 var(--gutter) 14px; }
+.cat-row { gap: 8px; padding: 2px var(--gutter) 14px; }
+.cat-pill { padding: 10px 16px; gap: 5px; }
+.banner-strip { padding: 2px var(--gutter) 6px; margin-bottom: 8px; }
+.motd { margin: 14px 0 22px; }
+.h-section { margin-bottom: 20px; }
+.h-section .section-row { margin: 0 0 12px; }
+.section-row { margin: 4px 0 12px; }
+
+/* Product rows scroll edge to edge on phones instead of being cut off at the
+   page margin, but still line up with everything else when at rest. */
+.h-row {
+  margin: 0 calc(var(--gutter) * -1);
+  padding: 2px var(--gutter) 8px;
+  scroll-padding-inline: var(--gutter);
+}
+@media (min-width: 768px) {
+  .h-row { margin: 0; padding: 2px 2px 8px; }
+}
+
+/* ---- No scrollbars on phones/touch screens ---- */
+@media (hover: none), (max-width: 720px) {
+  * { scrollbar-width: none; -ms-overflow-style: none; }
+  *::-webkit-scrollbar { display: none; width: 0; height: 0; }
+}

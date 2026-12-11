@@ -31,3 +31,12 @@ const api = {
 function currency(amount) {
   return new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(amount);
 }
+
+// Opens the live-updates socket if the socket.io script loaded; otherwise a
+// do-nothing stand-in, so the page still works (just without instant updates).
+function getSocket() {
+  if (window.io) {
+    try { return window.io(); } catch (e) { /* fall through */ }
+  }
+  return { on() {}, emit() {}, off() {} };
+}
