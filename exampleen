@@ -45,3 +45,15 @@ CHOWDECK_TIER_CHOWSMART_PCT=35
 VAPID_PUBLIC_KEY=
 VAPID_PRIVATE_KEY=
 VAPID_SUBJECT=mailto:admin@example.com
+
+# --- Automatic payment screenshot check (admin turns it on in Admin > Settings) ---
+GEMINI_API_KEY=
+# GEMINI_MODEL=gemini-2.5-flash
+
+# --- Password reset emails (https://resend.com) ---
+RESEND_API_KEY=
+MAIL_FROM="VC Kitchen <hello@yourdomain.com>"
+
+# --- Optional ---
+# KITCHEN_TIMEZONE=Africa/Lagos
+# GEOCODER_CONTACT=you@example.com

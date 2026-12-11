@@ -3,9 +3,10 @@
 // "Install app" prompt. It caches the basic shell so the app opens
 // instantly even on a slow connection (menu data still loads live).
 
-const CACHE_NAME = 'vc-kitchen-shell-v1';
+const CACHE_NAME = 'vc-kitchen-shell-v2';
 const SHELL_FILES = [
   '/index.html',
+  '/offline.html',
   '/css/style.css',
   '/js/api.js',
   '/js/nav.js',
@@ -28,13 +29,32 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Network-first for API calls (always want fresh data), cache-first for the shell files.
+// Network-first for everything on our own site, so a new deploy shows up
+// straight away (cache-first used to keep serving stale CSS/JS after every
+// update). The cache is only the fallback when the network is down; page
+// loads that fail entirely get the offline screen.
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/socket.io/')) return; // let these go straight to network
+  if (event.request.method !== 'GET') return;
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/socket.io/')) return;
 
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request))
+    fetch(event.request)
+      .then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(event.request, copy)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() =>
+        caches.match(event.request).then((cached) => {
+          if (cached) return cached;
+          if (event.request.mode === 'navigate') return caches.match('/offline.html');
+          return Response.error();
+        })
+      )
   );
 });
 

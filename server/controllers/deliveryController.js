@@ -89,4 +89,18 @@ exports.getQuote = async (req, res, next) => {
   }
 };
 
+// GET /api/delivery/info  (no login)
+// Public facts the Offers/About pages and checkout copy need: the kitchen's
+// pin and the free-delivery radius. Phone numbers etc. stay in /contact-info.
+exports.getDeliveryInfo = (req, res) => {
+  res.json({
+    restaurant: {
+      name: deliveryConfig.restaurant.contactName,
+      latitude: deliveryConfig.restaurant.latitude,
+      longitude: deliveryConfig.restaurant.longitude,
+    },
+    nearRadiusKm: deliveryConfig.nearRadiusKm,
+  });
+};
+
 module.exports.resolveDelivery = resolveDelivery;

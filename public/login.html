@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <script>
     // Apply the saved theme before first paint, so there's no flash of the
     // wrong theme. Full toggle logic lives in /js/theme.js.
@@ -36,6 +36,7 @@
         <label for="password">Password</label>
         <input type="password" id="password" required placeholder="••••••••" />
       </div>
+      <p style="text-align:right; margin:-4px 0 12px;"><a class="link-quiet" href="forgot.html" style="font-size:13px;">Forgot password?</a></p>
       <p class="error-text" id="error-text" style="display:none;"></p>
       <button type="submit" class="btn btn-primary btn-block" id="submit-btn">Log in</button>
     </form>

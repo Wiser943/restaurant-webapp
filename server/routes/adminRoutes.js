@@ -18,6 +18,8 @@ const {
   setUserStatus,
 } = require('../controllers/adminController');
 const { createBanner, updateBanner, deleteBanner } = require('../controllers/bannerController');
+const { getAdminSettings, updateAdminSettings } = require('../controllers/settingsController');
+const { getStats } = require('../controllers/statsController');
 const { updatePaymentInfo } = require('../controllers/paymentInfoController');
 const { updateContactInfo } = require('../controllers/contactInfoController');
 const {
@@ -63,6 +65,13 @@ router.post('/suppliers', createSupplier);
 router.post('/banners', createBanner);
 router.put('/banners/:id', updateBanner);
 router.delete('/banners/:id', deleteBanner);
+
+// Switches: automatic payment check, opening hours, busy mode, meal of the day, rewards
+router.get('/settings', getAdminSettings);
+router.put('/settings', updateAdminSettings);
+
+// Sales numbers
+router.get('/stats', getStats);
 
 // Bank account details shown to customers at checkout
 router.put('/payment-info', updatePaymentInfo);

@@ -9,15 +9,18 @@ let cart = { items: [] };
 let addresses = [];
 let selectedAddressId = null;
 let paymentMethod = 'bank_transfer';
-let customerLocation = null; // { lat, lng } from HTML5 Geolocation, captured at checkout
 let deliveryQuote = null; // { mode, fee, etaMinutes, distanceKm } from POST /delivery/quote
-let deliveryState = 'idle'; // 'idle' | 'locating' | 'quoting' | 'ready' | 'error'
+let deliveryState = 'idle'; // 'idle' | 'unpinned' | 'quoting' | 'ready' | 'error'
+let quoteSeq = 0; // lets a slow quote for a previously selected address be ignored
 let deliveryError = null;
 
 let appliedCoupon = null; // { code, discount } once a promo code has been validated
 let couponState = 'idle'; // 'idle' | 'checking' | 'error'
 let couponError = null;
 let suggestedCoupon = null; // { code, discount } - best eligible code the customer hasn't applied yet
+
+let tipAmount = 0; // optional rider tip, whole Naira
+let siteStatus = null; // open/closed + busy notice from /settings/public
 
 let scheduleMode = 'now'; // 'now' | 'later'
 let scheduledForValue = ''; // datetime-local input value, only meaningful when scheduleMode === 'later'
@@ -49,8 +52,18 @@ async function loadCheckout() {
     }
   } catch (e) { suggestedCoupon = null; }
 
+  siteStatus = await getSiteStatus();
+
   renderCheckout();
-  detectLocationAndQuote(); // fires the browser's location permission prompt right at checkout, per spec
+  quoteForSelectedAddress(); // priced from the chosen address's pin; no location prompt at checkout
+}
+
+function selectedAddress() {
+  return addresses.find((a) => a._id === selectedAddressId) || null;
+}
+
+function isPinned(a) {
+  return Boolean(a) && Number.isFinite(a.lat) && Number.isFinite(a.lng);
 }
 
 function lineTotal(line) {
@@ -74,6 +87,7 @@ function renderCheckout() {
   const total = cart.items.reduce((sum, line) => sum + lineTotal(line), 0);
 
   container.innerHTML = `
+    ${renderKitchenNotice()}
     <div class="card" style="padding:16px; margin-bottom:20px;">
       <p class="eyebrow" style="margin-bottom:10px;">Order summary</p>
       ${cart.items.map((line) => `
@@ -96,6 +110,8 @@ function renderCheckout() {
     <div class="card" style="padding:16px; margin-bottom:20px;" id="payment-method-wrap"></div>
 
     <div class="card" style="padding:16px; margin-bottom:20px;" id="schedule-wrap"></div>
+
+    <div class="card" style="padding:16px; margin-bottom:20px;" id="tip-wrap"></div>
 
     <div class="field">
       <label for="description">Anything else we should know? (optional)</label>
@@ -124,9 +140,63 @@ function renderCheckout() {
   renderDeliveryCard(); // separate function so re-runs (after locating/quoting) don't wipe the form above
   renderPaymentMethod();
   renderScheduleCard();
+  renderTipCard();
   updateTotalDisplay();
 
   document.getElementById('submit-btn').addEventListener('click', placeOrder);
+}
+
+// Closed / paused / busy banner at the top of checkout.
+function renderKitchenNotice() {
+  if (!siteStatus) return '';
+  const st = siteStatus.status;
+  if (!st.open) {
+    return `<div class="notice notice-closed"><i class="fa-solid fa-door-closed"></i><div>
+      <strong>${st.paused ? "We're not taking orders right now" : "We're closed right now"}</strong>
+      <span>${st.message || ''}${st.paused ? '' : ' You can still schedule an order for when we open.'}</span>
+    </div></div>`;
+  }
+  if (siteStatus.busy) {
+    return `<div class="notice notice-busy"><i class="fa-solid fa-fire-burner"></i><div>
+      <strong>We're extra busy</strong><span>${siteStatus.busy.message} (about ${siteStatus.busy.extraMinutes} minutes extra)</span>
+    </div></div>`;
+  }
+  return '';
+}
+
+const TIP_PRESETS = [0, 200, 500, 1000];
+
+function renderTipCard() {
+  const wrap = document.getElementById('tip-wrap');
+  if (!wrap) return;
+  const custom = !TIP_PRESETS.includes(tipAmount);
+  wrap.innerHTML = `
+    <p class="eyebrow" style="margin-bottom:4px;">Tip your rider <span class="helper-text" style="font-size:12px;">(optional)</span></p>
+    <p class="helper-text" style="margin:0 0 10px;">100% goes to the person bringing your food.</p>
+    <div class="chip-row" role="group" aria-label="Rider tip">
+      ${TIP_PRESETS.map((t) => `<button type="button" class="chip ${!custom && tipAmount === t ? 'active' : ''}" data-tip="${t}">${t === 0 ? 'No tip' : currency(t)}</button>`).join('')}
+      <button type="button" class="chip ${custom ? 'active' : ''}" id="tip-other">Other</button>
+    </div>
+    ${custom ? `<div class="field" style="margin:10px 0 0;"><input id="tip-custom" type="number" inputmode="numeric" min="0" max="10000" step="50" value="${tipAmount || ''}" placeholder="Amount in ₦ (max 10,000)" /></div>` : ''}
+  `;
+  wrap.querySelectorAll('[data-tip]').forEach((b) => b.addEventListener('click', () => {
+    tipAmount = Number(b.dataset.tip);
+    renderTipCard();
+    updateTotalDisplay();
+  }));
+  document.getElementById('tip-other').addEventListener('click', () => {
+    if (TIP_PRESETS.includes(tipAmount)) tipAmount = 1500;
+    renderTipCard();
+    updateTotalDisplay();
+    document.getElementById('tip-custom')?.focus();
+  });
+  const customInput = document.getElementById('tip-custom');
+  if (customInput) {
+    customInput.addEventListener('input', () => {
+      tipAmount = Math.max(0, Math.min(10000, Math.round(Number(customInput.value) || 0)));
+      updateTotalDisplay();
+    });
+  }
 }
 
 function discountAmount() {
@@ -262,6 +332,8 @@ function renderAddressPicker() {
           <span class="address-choice-label">
             <strong><i class="fa-solid ${a.label === 'Work' ? 'fa-briefcase' : a.label === 'Other' ? 'fa-location-dot' : 'fa-house'}"></i> ${escapeHtmlLocal(a.label || 'Home')}</strong>
             <span class="helper-text" style="display:block;">${escapeHtmlLocal(a.address)}</span>
+            ${a.note ? `<span class="helper-text" style="display:block;"><i class="fa-regular fa-message"></i> ${escapeHtmlLocal(a.note)}</span>` : ''}
+            ${isPinned(a) ? '' : '<span class="pin-status unpinned"><i class="fa-solid fa-triangle-exclamation"></i> Not pinned on the map yet</span>'}
           </span>
         </label>
       `).join('')}
@@ -273,6 +345,7 @@ function renderAddressPicker() {
     input.addEventListener('change', (e) => {
       selectedAddressId = e.target.value;
       renderAddressPicker();
+      quoteForSelectedAddress();
     });
   });
 }
@@ -320,12 +393,21 @@ function renderDeliveryCard() {
   const wrap = document.getElementById('delivery-wrap');
   if (!wrap) return;
 
-  if (deliveryState === 'locating' || deliveryState === 'quoting') {
+  if (deliveryState === 'quoting') {
     wrap.innerHTML = `
       <p class="eyebrow" style="margin-bottom:6px;">Delivery</p>
-      <p class="helper-text"><i class="fa-solid fa-location-crosshairs fa-spin"></i>
-        ${deliveryState === 'locating' ? 'Finding your location…' : 'Working out your delivery fee…'}
-      </p>`;
+      <p class="helper-text"><i class="fa-solid fa-spinner fa-spin"></i> Working out your delivery fee…</p>`;
+    return;
+  }
+
+  if (deliveryState === 'unpinned') {
+    const a = selectedAddress();
+    wrap.innerHTML = `
+      <p class="eyebrow" style="margin-bottom:6px;">Delivery</p>
+      <p class="helper-text" style="margin:0 0 10px;">${a
+        ? 'Pin this address on the map so we can work out your delivery fee.'
+        : 'Choose a delivery address above to see your delivery fee.'}</p>
+      ${a ? `<a class="btn btn-ghost btn-sm" href="addresses.html?edit=${a._id}&next=checkout.html"><i class="fa-solid fa-location-dot"></i> Pin this address</a>` : ''}`;
     return;
   }
 
@@ -335,9 +417,9 @@ function renderDeliveryCard() {
       <p class="error-text" style="margin:0 0 10px;">${deliveryError}</p>
       <button class="btn btn-ghost btn-sm" id="retry-location-btn"><i class="fa-solid fa-rotate-right"></i> Try again</button>
       <p class="helper-text" style="margin-top:8px;">
-        You can still submit — we'll confirm your exact delivery fee during review. "Pay after delivery" needs a resolved location, though.
+        You can still submit — we'll confirm your exact delivery fee during review. "Pay after delivery" needs a worked-out fee, though.
       </p>`;
-    document.getElementById('retry-location-btn').addEventListener('click', detectLocationAndQuote);
+    document.getElementById('retry-location-btn').addEventListener('click', quoteForSelectedAddress);
     return;
   }
 
@@ -351,12 +433,12 @@ function renderDeliveryCard() {
         </span>
         <span class="price" style="font-family:var(--font-mono);">${deliveryQuote.fee > 0 ? currency(deliveryQuote.fee) : 'Free'}</span>
       </div>
-      <p class="helper-text" style="margin:6px 0 0;">Estimated arrival in about ${deliveryQuote.etaMinutes} minutes · ${deliveryQuote.distanceKm} km away</p>
+      <p class="helper-text" style="margin:6px 0 0;">Estimated arrival in about ${deliveryQuote.etaMinutes} minutes · ${deliveryQuote.distanceKm} km from the kitchen</p>
     `;
     return;
   }
 
-  wrap.innerHTML = `<p class="eyebrow" style="margin-bottom:6px;">Delivery</p><p class="helper-text">Waiting for location…</p>`;
+  wrap.innerHTML = `<p class="eyebrow" style="margin-bottom:6px;">Delivery</p><p class="helper-text">Choose a delivery address above to see your delivery fee.</p>`;
 }
 
 function updateTotalDisplay() {
@@ -366,43 +448,50 @@ function updateTotalDisplay() {
   const subtotal = foodSubtotal();
   const discount = discountAmount();
   const deliveryFee = deliveryQuote?.fee || 0;
-  const total = Math.max(0, subtotal - discount) + deliveryFee;
+  const total = Math.max(0, subtotal - discount) + deliveryFee + tipAmount;
 
   totalEl.textContent = currency(total);
 
   const breakdownEl = document.getElementById('totals-breakdown');
   if (breakdownEl) {
-    breakdownEl.innerHTML = discount > 0 ? `
-      <div style="display:flex; justify-content:space-between; padding:4px 0; font-size:13.5px;">
-        <span class="helper-text">Subtotal</span><span>${currency(subtotal)}</span>
-      </div>
-      <div style="display:flex; justify-content:space-between; padding:4px 0 10px; font-size:13.5px;" class="discount-row">
-        <span>Discount</span><span>-${currency(discount)}</span>
-      </div>
-    ` : '';
+    const row = (label, value, cls = '') => `<div class="${cls}" style="display:flex; justify-content:space-between; padding:4px 0; font-size:13.5px;"><span class="${cls ? '' : 'helper-text'}">${label}</span><span>${value}</span></div>`;
+    const rows = [];
+    if (discount > 0 || deliveryFee > 0 || tipAmount > 0) rows.push(row('Subtotal', currency(subtotal)));
+    if (discount > 0) rows.push(row('Discount', `-${currency(discount)}`, 'discount-row'));
+    if (deliveryFee > 0) rows.push(row('Delivery', currency(deliveryFee)));
+    if (tipAmount > 0) rows.push(row('Rider tip', currency(tipAmount)));
+    breakdownEl.innerHTML = rows.length ? `${rows.join('')}<div style="height:6px;"></div>` : '';
   }
 }
 
-async function detectLocationAndQuote() {
-  deliveryState = 'locating';
+async function quoteForSelectedAddress() {
+  const mine = ++quoteSeq;
+  const address = selectedAddress();
+  deliveryQuote = null;
   deliveryError = null;
+
+  if (!isPinned(address)) {
+    deliveryState = 'unpinned';
+    renderDeliveryCard();
+    renderPaymentMethod();
+    updateTotalDisplay();
+    return;
+  }
+
+  deliveryState = 'quoting';
   renderDeliveryCard();
 
   try {
-    const loc = await Geo.getCustomerLocation();
-    customerLocation = { lat: loc.lat, lng: loc.lng };
-
-    deliveryState = 'quoting';
-    renderDeliveryCard();
-
     const data = await api.post('/delivery/quote', {
-      lat: loc.lat,
-      lng: loc.lng,
+      lat: address.lat,
+      lng: address.lng,
       orderSubtotal: foodSubtotal(),
     });
+    if (mine !== quoteSeq) return; // customer switched address meanwhile
     deliveryQuote = data.delivery;
     deliveryState = 'ready';
   } catch (err) {
+    if (mine !== quoteSeq) return;
     deliveryState = 'error';
     deliveryError = err.message;
     deliveryQuote = null;
@@ -425,6 +514,13 @@ async function placeOrder() {
     return;
   }
 
+  if (!isPinned(selectedAddress())) {
+    errorText.textContent = 'Please pin your delivery address on the map first, so we can work out delivery.';
+    errorText.style.display = 'block';
+    document.getElementById('delivery-wrap').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+
   if (scheduleMode === 'later' && !scheduledForValue) {
     errorText.textContent = 'Please pick a delivery time, or switch back to "As soon as possible".';
     errorText.style.display = 'block';
@@ -440,10 +536,9 @@ async function placeOrder() {
       addressId: selectedAddressId,
       paymentMethod,
       notes: document.getElementById('description').value,
-      // Sent whenever we managed to get it — the backend recomputes the
-      // authoritative mode/fee itself from these coordinates rather than
-      // trusting deliveryQuote (that was only ever a preview).
-      customerLocation: customerLocation || undefined,
+      tipAmount: tipAmount || undefined,
+      // No coordinates sent: the backend prices delivery from the saved
+      // address's pin itself, never from a client-supplied preview.
       // Re-validated and recomputed server-side — this is never trusted
       // as the actual discount, just tells the backend which code to apply.
       couponCode: appliedCoupon?.code || undefined,

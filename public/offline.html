@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <script>
+    (function () {
+      try { if (localStorage.getItem('vck_theme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}
+    })();
+  </script>
+  <title>You're offline — VC Kitchen</title>
+  <meta name="theme-color" content="#16120e" />
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+</head>
+<body>
+  <main class="state-page">
+    <i class="fa-solid fa-wifi state-icon" aria-hidden="true"></i>
+    <h1 class="display">You're offline</h1>
+    <p>Check your connection and try again. Anything already loaded is still on your screen.</p>
+    <div class="state-actions"><button class="btn btn-primary" onclick="location.reload()">Try again</button></div>
+  </main>
+</body>
+</html>

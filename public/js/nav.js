@@ -7,6 +7,12 @@
 // the onboarding carousel every so often, and showing our own "install the
 // app" banner (separate from the browser's native one).
 
+// Extra pages shown only in the desktop top bar (the phone tab bar stays at five).
+const EXTRA_LINKS = [
+  { href: 'offers.html', label: 'Offers' },
+  { href: 'help.html', label: 'Help' },
+];
+
 const TABS = [
   { href: 'index.html', label: 'Home', match: ['', 'index.html'] },
   { href: 'orders.html', label: 'Orders', match: ['orders.html'] },
@@ -98,6 +104,7 @@ async function renderNav() {
           const active = tab.match.includes(currentPage());
           return `<a href="${tab.href}" class="${active ? 'active' : ''}">${tab.label}</a>`;
         }).join('')}
+        ${EXTRA_LINKS.map((l) => `<a href="${l.href}" class="${currentPage() === l.href ? 'active' : ''}">${l.label}</a>`).join('')}
       </nav>
       <div class="topbar-actions">
         <button type="button" class="glass-circle theme-toggle-btn" data-theme-toggle style="width:36px;height:36px;" aria-label="Toggle dark / light theme">

@@ -139,7 +139,7 @@ function renderStatusCard() {
   if (order.paymentStatus === 'proof_submitted') {
     return `
       <div class="card" style="padding:20px;">
-        <p style="margin:0;"><i class="fa-regular fa-clock"></i> Thanks — we're confirming your payment now.</p>
+        <p style="margin:0;"><i class="fa-regular fa-clock"></i> Thanks — we're confirming your payment now. This usually takes a few minutes.</p>
         ${order.paymentProofUrl ? `<img src="${order.paymentProofUrl}" alt="Your uploaded proof" style="width:100%; border-radius:12px; margin-top:12px;" />` : ''}
         ${adjustedNote}
       </div>`;
@@ -157,16 +157,34 @@ function renderStatusCard() {
 
 function renderPaymentCard() {
   return `
-    <div class="card" style="padding:20px;">
-      <p class="eyebrow" style="margin-bottom:10px;"><i class="fa-solid fa-circle-check" style="color:var(--sage);"></i> Approved — pay by bank transfer</p>
-      <div id="payment-info-slot"><p class="helper-text">Loading account details…</p></div>
-      <div class="ticket-tear"></div>
-      <div class="field">
-        <label for="proof-file">Upload transaction screenshot (optional)</label>
-        <input type="file" id="proof-file" accept="image/*" />
-        <span class="helper-text" id="proof-status"></span>
+    <div class="card pay-card">
+      <p class="eyebrow" style="margin-bottom:12px;"><i class="fa-solid fa-circle-check" style="color:var(--sage);"></i> Approved — pay by bank transfer</p>
+
+      <div class="pay-amount">
+        <div>
+          <span class="helper-text">Send exactly</span>
+          <strong>${currency(order.totalAmount)}</strong>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="copy-amount-btn"><i class="fa-regular fa-copy"></i> Copy amount</button>
       </div>
-      <button class="btn btn-primary btn-block" id="paid-btn"><i class="fa-solid fa-paper-plane"></i> I've sent the transfer</button>
+
+      <div id="payment-info-slot"><p class="helper-text">Loading account details…</p></div>
+      <div id="bank-apps-slot"></div>
+
+      <div class="ticket-tear"></div>
+
+      <div id="receipt-step" class="receipt-step">
+        <p class="pay-step-title"><span class="pay-step-num">2</span> After paying, come back and upload your receipt</p>
+        <p class="helper-text" id="receipt-help" style="margin:0 0 12px;"></p>
+        <label class="receipt-drop" for="proof-file" id="receipt-drop">
+          <i class="fa-solid fa-camera"></i>
+          <span id="receipt-drop-text">Choose your transfer screenshot</span>
+        </label>
+        <input type="file" id="proof-file" accept="image/*" hidden />
+        <img id="receipt-preview" alt="Your receipt" hidden />
+        <span class="helper-text" id="proof-status" style="display:block; margin-top:6px;"></span>
+      </div>
+      <button class="btn btn-primary btn-block" id="paid-btn" style="margin-top:14px;"><i class="fa-solid fa-paper-plane"></i> I've paid — confirm my payment</button>
     </div>`;
 }
 
@@ -178,55 +196,149 @@ async function wirePaymentCard() {
   if (!paymentInfo) {
     try { paymentInfo = (await api.get('/payment-info')).paymentInfo; } catch (e) { paymentInfo = null; }
   }
+  const site = await getSiteStatus();
+  const autoCheck = Boolean(site?.autoPaymentCheck);
 
   slot.innerHTML = paymentInfo ? `
+    <p class="pay-step-title"><span class="pay-step-num">1</span> Transfer to this account</p>
     <p style="margin:4px 0;">${paymentInfo.bankName}</p>
     <div class="account-row">
       <span class="account-number">${paymentInfo.accountNumber}</span>
       <button class="btn btn-ghost btn-sm" id="copy-btn"><i class="fa-regular fa-copy"></i> Copy</button>
     </div>
-    <p style="margin:4px 0 12px;">${paymentInfo.accountName}</p>
-    <p class="helper-text">${paymentInfo.instructions || ''}</p>
+    <p style="margin:4px 0 8px;">${paymentInfo.accountName}</p>
+    <p class="helper-text" style="margin:0;">${paymentInfo.instructions || ''}</p>
   ` : `<p class="helper-text">Bank details aren't set up yet — contact the restaurant directly.</p>`;
 
+  const copy = async (text, msg) => {
+    try { await navigator.clipboard.writeText(text); UI.toast(msg, { type: 'success' }); }
+    catch (e) { UI.toast('Could not copy. Please copy it by hand.', { type: 'danger' }); }
+  };
+  document.getElementById('copy-amount-btn').addEventListener('click', () => copy(String(order.totalAmount), 'Amount copied'));
   const copyBtn = document.getElementById('copy-btn');
-  if (copyBtn) {
-    copyBtn.addEventListener('click', () => {
-      navigator.clipboard.writeText(paymentInfo.accountNumber);
-      UI.toast('Account number copied', { type: 'success' });
-    });
+  if (copyBtn) copyBtn.addEventListener('click', () => copy(paymentInfo.accountNumber, 'Account number copied'));
+
+  // "Open your bank app" (Android only; see js/bank-apps.js)
+  const appsSlot = document.getElementById('bank-apps-slot');
+  if (paymentInfo && typeof BankApps !== 'undefined' && BankApps.isAndroid()) {
+    appsSlot.innerHTML = `
+      <p class="helper-text" style="margin:12px 0 6px;">Open your bank app, then paste the account number and amount:</p>
+      <div class="bank-apps">
+        ${BANK_APPS.map((b) => `<a class="btn btn-ghost btn-sm" href="${BankApps.url(b)}">${b.name}</a>`).join('')}
+      </div>`;
   }
 
+  const help = document.getElementById('receipt-help');
+  help.textContent = autoCheck
+    ? "Upload the screenshot from your bank app. We'll check it straight away and confirm your payment in seconds."
+    : "Upload the screenshot from your bank app so we can confirm your payment faster.";
+
   let uploadedUrl = null;
+  let uploading = false;
   const fileInput = document.getElementById('proof-file');
   const statusEl = document.getElementById('proof-status');
+  const preview = document.getElementById('receipt-preview');
+  const dropText = document.getElementById('receipt-drop-text');
+
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files[0];
     if (!file) return;
+    preview.src = URL.createObjectURL(file);
+    preview.hidden = false;
+    dropText.textContent = 'Change screenshot';
     statusEl.textContent = 'Uploading…';
+    uploading = true;
+    paidBtn.disabled = true;
     try {
       uploadedUrl = await Imgbb.upload(file);
-      statusEl.textContent = 'Screenshot ready to submit.';
+      statusEl.textContent = 'Screenshot ready.';
     } catch (err) {
       uploadedUrl = null;
-      statusEl.textContent = err.message + ' (You can still submit without it.)';
+      statusEl.textContent = `${err.message} (You can still submit without it.)`;
     }
+    uploading = false;
+    paidBtn.disabled = false;
   });
 
+  // Coming back from the bank app: point straight at the next step.
+  const onReturn = () => {
+    if (document.hidden || uploadedUrl || !document.getElementById('receipt-step')) return;
+    const step = document.getElementById('receipt-step');
+    step.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    step.classList.add('flash');
+    setTimeout(() => step.classList.remove('flash'), 1800);
+  };
+  document.addEventListener('visibilitychange', onReturn);
+
   paidBtn.addEventListener('click', async () => {
+    if (uploading) return;
+    if (!uploadedUrl && autoCheck) {
+      const go = await UI.confirm("Without a screenshot we can't confirm this automatically, so it will wait for someone to check it by hand. Continue anyway?", {
+        title: 'No receipt added', confirmText: 'Submit anyway', cancelText: 'Add screenshot',
+      });
+      if (!go) return;
+    }
     paidBtn.disabled = true;
-    paidBtn.textContent = 'Submitting…';
+    paidBtn.innerHTML = uploadedUrl && autoCheck
+      ? '<i class="fa-solid fa-spinner fa-spin"></i> Checking your receipt…'
+      : 'Submitting…';
     try {
       const data = await api.post(`/orders/${order._id}/payment-proof`, { screenshotUrl: uploadedUrl || undefined });
       order = data.order;
-      UI.toast("Thanks — we'll confirm your payment shortly.", { type: 'success' });
+      previousOrderStatus = order.orderStatus;
+      previousPaymentStatus = order.paymentStatus;
+      document.removeEventListener('visibilitychange', onReturn);
+      if (data.autoVerified) {
+        Sound.orderApproved();
+        UI.toast('Payment confirmed. Your order is being prepared!', { type: 'success' });
+      } else {
+        UI.toast("Thanks — we'll confirm your payment shortly.", { type: 'success' });
+      }
       render();
     } catch (err) {
       UI.toast(err.message, { type: 'danger' });
       paidBtn.disabled = false;
-      paidBtn.textContent = "I've sent the transfer";
+      paidBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> I\'ve paid — confirm my payment';
     }
   });
+}
+
+function stepTime(key) {
+  const t = {
+    pending: order.createdAt,
+    awaiting_payment: order.paymentReviewedAt || order.reviewedAt,
+    preparing: order.paymentReviewedAt || order.reviewedAt,
+    out_for_delivery: order.dispatchedAt || order.delivery?.chowdeck?.lastWebhookAt,
+    completed: order.deliveredAt,
+  }[key];
+  if (!t) return '';
+  const d = new Date(t);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return d.toLocaleString('en-NG', sameDay
+    ? { hour: 'numeric', minute: '2-digit' }
+    : { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+}
+
+function stepLabel(step) {
+  if (step.key === 'awaiting_payment') {
+    return order.paymentApprovedBy === 'ai' ? 'Payment confirmed (checked automatically)' : 'Payment confirmed';
+  }
+  return step.label;
+}
+
+function renderTimeline(steps, currentIndex) {
+  return `
+    <ol class="timeline" aria-label="Order progress">
+      ${steps.map((st, i) => {
+        const state = i < currentIndex ? 'done' : i === currentIndex ? 'current' : 'todo';
+        const time = state === 'todo' ? '' : stepTime(st.key);
+        return `
+          <li class="tl-step ${state}">
+            <span class="tl-dot">${state === 'done' ? '<i class="fa-solid fa-check"></i>' : ''}</span>
+            <span class="tl-text"><span class="tl-label">${stepLabel(st)}</span>${time ? `<span class="tl-time">${time}</span>` : ''}</span>
+          </li>`;
+      }).join('')}
+    </ol>`;
 }
 
 function render() {
@@ -249,13 +361,7 @@ function render() {
     ${order.scheduledFor ? `<p class="helper-text" style="margin:-12px 0 16px;"><i class="fa-regular fa-clock"></i> Scheduled for ${new Date(order.scheduledFor).toLocaleString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>` : ''}
 
     ${showTracker ? `
-      <div class="order-steps">
-        ${steps.map((s, i) => `
-          <div class="step ${i <= currentStepIndex ? 'done' : ''}">
-            <span class="step-dot"></span>
-            <span class="step-label">${s.label}</span>
-          </div>`).join('')}
-      </div>
+      ${renderTimeline(steps, currentStepIndex)}
       ${renderDeliveryBanner()}
     ` : renderStatusCard()}
 
@@ -266,6 +372,7 @@ function render() {
       </div>` : ''}
     <div class="card" style="padding:16px; margin-top:16px;">
       <p class="helper-text" style="margin:0 0 8px;"><i class="fa-solid fa-location-dot"></i> ${order.deliveryAddress || ''}</p>
+      ${order.deliveryNote ? `<p class="helper-text" style="margin:0 0 8px;"><i class="fa-regular fa-message"></i> Rider note: ${order.deliveryNote}</p>` : ''}
       ${order.paymentMethod === 'pay_on_delivery' ? `<p class="helper-text" style="margin:0 0 8px;"><i class="fa-solid fa-hand-holding-dollar"></i> Pay on delivery</p>` : ''}
       ${order.items.map((i) => `
         <div style="padding:6px 0;">
@@ -284,6 +391,16 @@ function render() {
           <span class="helper-text">Original total</span>
           <span class="helper-text" style="font-family:var(--font-mono); text-decoration:line-through;">${currency(order.originalTotalAmount)}</span>
         </div>` : ''}
+      ${(() => {
+        const food = order.items.reduce((n, i) => n + i.price * i.quantity + (i.extras || []).reduce((m, e) => m + e.price * e.quantity, 0), 0);
+        const rows = [];
+        if (order.delivery && order.delivery.fee != null) rows.push(['Delivery', order.delivery.fee ? currency(order.delivery.fee) : 'Free']);
+        if (order.tipAmount) rows.push(['Rider tip', currency(order.tipAmount)]);
+        if (order.discountAmount) rows.push([`Promo${order.couponCode ? ` (${order.couponCode})` : ''}`, `− ${currency(order.discountAmount)}`]);
+        return rows.length ? `
+          <div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span class="helper-text">Food</span><span class="helper-text" style="font-family:var(--font-mono);">${currency(food)}</span></div>
+          ${rows.map(([l, v]) => `<div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span class="helper-text">${l}</span><span class="helper-text" style="font-family:var(--font-mono);">${v}</span></div>`).join('')}` : '';
+      })()}
       <div class="cart-total"><span>Total</span><span class="price">${currency(order.totalAmount)}</span></div>
     </div>
     ${order.reviewStatus === 'pending' && order.orderStatus === 'pending' ? `
@@ -348,7 +465,7 @@ async function reorderItems() {
 
 // Live updates: as soon as the admin approves/rejects/adjusts, or the
 // delivery status changes, this page updates itself — and plays the right tone.
-const socket = io();
+const socket = getSocket();
 api.get('/auth/me').then((me) => socket.emit('join:user', me.user._id)).catch(() => {});
 socket.on('order:statusChanged', (updated) => {
   if (updated._id === orderId) {
@@ -377,3 +494,30 @@ socket.on('order:deleted', ({ id }) => {
 });
 
 loadOrder();
+
+// Safety net for hosts where live sockets can't stay open: re-check the
+// order every few seconds, and only redraw if something actually changed.
+pollWhileVisible(async () => {
+  if (!orderId || !order) return;
+  if (['completed', 'cancelled'].includes(order.orderStatus) && order.reviewStatus !== 'pending') return;
+  const data = await api.get(`/orders/${orderId}`);
+  const fresh = data.order;
+  if (fresh.updatedAt === order.updatedAt) return;
+  const was = order;
+  order = fresh;
+  if (was.orderStatus !== 'preparing' && fresh.orderStatus === 'preparing') {
+    Sound.orderApproved();
+    UI.toast('Your order is being prepared!', { type: 'success' });
+  } else if (was.paymentStatus !== 'awaiting_payment' && fresh.paymentStatus === 'awaiting_payment') {
+    Sound.orderApproved();
+    UI.toast('Your order was approved — you can pay now.', { type: 'success' });
+  } else if (was.orderStatus !== 'completed' && fresh.orderStatus === 'completed') {
+    Sound.delivered();
+    UI.toast('Your order has been delivered. Enjoy!', { type: 'success' });
+  }
+  previousOrderStatus = fresh.orderStatus;
+  previousPaymentStatus = fresh.paymentStatus;
+  // Don't wipe out a receipt the customer is in the middle of uploading.
+  const typing = document.getElementById('receipt-step') && fresh.paymentStatus === 'awaiting_payment';
+  if (!typing) render();
+}, 8000);

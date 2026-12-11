@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const {
   getMenu,
+  getPopular,
   getMenuItem,
   createMenuItem,
   updateMenuItem,
@@ -12,6 +13,7 @@ const { protect, adminOnly } = require('../middleware/auth');
 
 // Public - anyone can view the menu, prices, and availability without logging in
 router.get('/', getMenu);
+router.get('/popular', getPopular); // before /:id
 router.get('/:id', getMenuItem);
 
 // Admin only - managing the menu

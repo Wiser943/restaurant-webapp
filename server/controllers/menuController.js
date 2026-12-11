@@ -19,6 +19,35 @@ exports.getMenu = async (req, res, next) => {
   }
 };
 
+// GET /api/menu/popular (public)
+// Best sellers over the last 30 days (by quantity ordered). When there is
+// not enough order history yet, falls back to the best-rated items so the
+// home page row is never empty.
+exports.getPopular = async (req, res, next) => {
+  try {
+    const Order = require('../models/Order');
+    const since = new Date(Date.now() - 30 * 24 * 3600 * 1000);
+    const top = await Order.aggregate([
+      { $match: { createdAt: { $gte: since }, orderStatus: { $in: ['preparing', 'out_for_delivery', 'completed'] } } },
+      { $unwind: '$items' },
+      { $group: { _id: '$items.menuItem', qty: { $sum: '$items.quantity' } } },
+      { $sort: { qty: -1 } },
+      { $limit: 12 },
+    ]);
+    const ids = top.map((t) => t._id).filter(Boolean);
+    let items = ids.length ? await MenuItem.find({ _id: { $in: ids }, isAvailable: true }) : [];
+    const order = new Map(ids.map((id, i) => [String(id), i]));
+    items.sort((a, b) => order.get(String(a._id)) - order.get(String(b._id)));
+    if (items.length < 4) {
+      const more = await MenuItem.find({ isAvailable: true, _id: { $nin: items.map((i) => i._id) } }).sort({ ratingAvg: -1, ratingCount: -1 }).limit(8 - items.length);
+      items = items.concat(more);
+    }
+    res.json({ items: items.slice(0, 8) });
+  } catch (err) {
+    next(err);
+  }
+};
+
 // GET /api/menu/:id (public)
 exports.getMenuItem = async (req, res, next) => {
   try {

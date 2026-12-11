@@ -197,7 +197,7 @@ function escapeHtml(str) {
 document.getElementById('search-input').addEventListener('input', renderGrid);
 
 // Real-time updates - the socket connects to the same address the page was loaded from
-const socket = io();
+const socket = getSocket();
 socket.on('menu:created', (item) => { upsertItem(item); if (item.isSpecial && item.isAvailable) SpecialModal.maybeShow([item]); });
 socket.on('menu:updated', (item) => { upsertItem(item); });
 socket.on('menu:deleted', ({ id }) => { allItems = allItems.filter((i) => i._id !== id); renderGrid(); });
@@ -239,8 +239,8 @@ function openFilterModal() {
   overlay.innerHTML = `
     <div class="filter-modal glass-strong rise-in" role="dialog" aria-modal="true">
       <div class="filter-modal-header">
-        <h3>Filter & sort</h3>
-        <button type="button" class="icon-btn" id="filter-close-btn" aria-label="Close" style="background:none; border:none; color:var(--ink-muted); font-size:18px;">
+        <h3>Filter &amp; sort</h3>
+        <button type="button" class="modal-close-btn" id="filter-close-btn" aria-label="Close">
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>

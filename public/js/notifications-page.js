@@ -129,7 +129,7 @@ async function loadNotifications() {
 
   // Stay live: if a status changes while this page is open, refresh the feed.
   try {
-    const socket = io();
+    const socket = getSocket();
     socket.emit('join:user', user._id);
     socket.on('order:statusChanged', async () => {
       try {

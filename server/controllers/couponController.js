@@ -113,6 +113,35 @@ exports.getBestCoupon = async (req, res, next) => {
   }
 };
 
+// GET /api/coupons/public  (no login)
+// Feeds the Offers page. Only codes an admin has explicitly marked public,
+// still active, unexpired and not used up. Nothing admin-only (notes, usage
+// counts) is included.
+exports.getPublicCoupons = async (req, res, next) => {
+  try {
+    const coupons = await Coupon.find({
+      active: true,
+      isPublic: true,
+      $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
+    }).sort({ createdAt: -1 });
+
+    const offers = coupons
+      .filter((c) => c.usageLimit == null || c.timesUsed < c.usageLimit)
+      .map((c) => ({
+        code: c.code,
+        type: c.type,
+        value: c.value,
+        maxDiscount: c.maxDiscount,
+        minOrderAmount: c.minOrderAmount,
+        expiresAt: c.expiresAt,
+        oneUsePerCustomer: c.perUserLimit === 1,
+      }));
+    res.json({ offers });
+  } catch (err) {
+    next(err);
+  }
+};
+
 // POST /api/coupons/validate  { code, subtotal }  (logged in)
 // Preview-only: tells the checkout page what the discount WOULD be. The
 // real application happens again, server-side, inside placeOrder.
@@ -149,7 +178,7 @@ exports.getAllCoupons = async (req, res, next) => {
 // POST /api/admin/coupons
 exports.createCoupon = async (req, res, next) => {
   try {
-    const { code, type, value, maxDiscount, minOrderAmount, usageLimit, perUserLimit, expiresAt, description } = req.body;
+    const { code, type, value, maxDiscount, minOrderAmount, usageLimit, perUserLimit, expiresAt, description, isPublic } = req.body;
     if (!code || !type || value == null) {
       return res.status(400).json({ message: 'Code, type, and value are required.' });
     }
@@ -163,6 +192,7 @@ exports.createCoupon = async (req, res, next) => {
       perUserLimit: perUserLimit || 1,
       expiresAt: expiresAt || null,
       description,
+      isPublic: Boolean(isPublic),
     });
     res.status(201).json({ coupon });
   } catch (err) {
@@ -177,7 +207,7 @@ exports.updateCoupon = async (req, res, next) => {
     const coupon = await Coupon.findById(req.params.id);
     if (!coupon) return res.status(404).json({ message: 'Coupon not found.' });
 
-    const { type, value, maxDiscount, minOrderAmount, usageLimit, perUserLimit, expiresAt, active, description } = req.body;
+    const { type, value, maxDiscount, minOrderAmount, usageLimit, perUserLimit, expiresAt, active, description, isPublic } = req.body;
     if (type !== undefined) coupon.type = type;
     if (value !== undefined) coupon.value = value;
     if (maxDiscount !== undefined) coupon.maxDiscount = maxDiscount || null;
@@ -187,6 +217,7 @@ exports.updateCoupon = async (req, res, next) => {
     if (expiresAt !== undefined) coupon.expiresAt = expiresAt || null;
     if (active !== undefined) coupon.active = active;
     if (description !== undefined) coupon.description = description;
+    if (isPublic !== undefined) coupon.isPublic = Boolean(isPublic);
 
     await coupon.save();
     res.json({ coupon });

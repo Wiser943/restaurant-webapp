@@ -1,10 +1,12 @@
+const crypto = require('crypto');
 const User = require('../models/User');
+const { sendMail } = require('../utils/mailer');
 const { generateToken, sendTokenCookie } = require('../utils/generateToken');
 
 // POST /api/auth/signup
 exports.signup = async (req, res, next) => {
   try {
-    const { name, email, password, phone } = req.body;
+    const { name, email, password, phone, referralCode } = req.body;
 
     if (!name || !email || !password) {
       return res.status(400).json({ message: 'Name, email and password are required.' });
@@ -16,7 +18,14 @@ exports.signup = async (req, res, next) => {
     }
 
     const passwordHash = await User.hashPassword(password);
-    const user = await User.create({ name, email, phone, passwordHash });
+    // A valid invite code links this signup to whoever shared it. A wrong or
+    // empty code is ignored rather than blocking signup.
+    let referredBy = null;
+    if (referralCode && String(referralCode).trim()) {
+      const referrer = await User.findOne({ referralCode: String(referralCode).trim().toUpperCase() }).select('_id');
+      if (referrer) referredBy = referrer._id;
+    }
+    const user = await User.create({ name, email, phone, passwordHash, referredBy });
 
     const token = generateToken(user._id, user.role);
     sendTokenCookie(res, token);
@@ -45,6 +54,58 @@ exports.login = async (req, res, next) => {
     res.json({
       user: { id: user._id, name: user.name, email: user.email, role: user.role },
     });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// POST /api/auth/forgot-password  { email }
+// Always answers the same way, whether or not the email has an account, so
+// the form can't be used to find out who is registered.
+exports.forgotPassword = async (req, res, next) => {
+  const generic = { message: 'If that email has an account, a reset link is on its way. It works for 30 minutes.' };
+  try {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    if (!email) return res.status(400).json({ message: 'Enter your email address.' });
+
+    const user = await User.findOne({ email, isActive: { $ne: false } });
+    if (user) {
+      const token = crypto.randomBytes(32).toString('hex');
+      user.resetTokenHash = crypto.createHash('sha256').update(token).digest('hex');
+      user.resetTokenExpires = new Date(Date.now() + 30 * 60 * 1000);
+      await user.save();
+
+      const base = (process.env.CLIENT_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+      const link = `${base}/reset.html?token=${token}`;
+      await sendMail({
+        to: user.email,
+        subject: 'Reset your VC Kitchen password',
+        text: `Hi ${user.name.split(' ')[0]},\n\nUse this link to choose a new password (it expires in 30 minutes):\n${link}\n\nIf you didn't ask for this, you can ignore this email.`,
+        html: `<p>Hi ${user.name.split(' ')[0]},</p><p><a href="${link}">Choose a new password</a> (the link expires in 30 minutes).</p><p>If you didn't ask for this, you can ignore this email.</p>`,
+      }).catch((e) => console.error('[forgotPassword] mail error:', e.message));
+    }
+    res.json(generic);
+  } catch (err) {
+    next(err);
+  }
+};
+
+// POST /api/auth/reset-password  { token, password }
+exports.resetPassword = async (req, res, next) => {
+  try {
+    const { token, password } = req.body;
+    if (!token || !password) return res.status(400).json({ message: 'Missing reset link or new password.' });
+    if (String(password).length < 6) return res.status(400).json({ message: 'Password must be at least 6 characters.' });
+
+    const hash = crypto.createHash('sha256').update(String(token)).digest('hex');
+    const user = await User.findOne({ resetTokenHash: hash, resetTokenExpires: { $gt: new Date() } });
+    if (!user) return res.status(400).json({ message: 'This reset link has expired or was already used. Please ask for a new one.' });
+
+    user.passwordHash = await User.hashPassword(password);
+    user.resetTokenHash = null;
+    user.resetTokenExpires = null;
+    await user.save();
+    res.json({ message: 'Password updated. You can log in now.' });
   } catch (err) {
     next(err);
   }
@@ -116,10 +177,26 @@ exports.getAddresses = async (req, res, next) => {
 
 const MAX_SAVED_ADDRESSES = 2;
 
+// Returns { lat, lng } (both numbers), { lat: null, lng: null } when the
+// client sent neither, or throws a customer-safe message for bad input.
+function readPin(body) {
+  const hasLat = body.lat !== undefined && body.lat !== null && body.lat !== '';
+  const hasLng = body.lng !== undefined && body.lng !== null && body.lng !== '';
+  if (!hasLat && !hasLng) return null;
+  const lat = Number(body.lat);
+  const lng = Number(body.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    throw new Error('That pinned location is not valid. Please pin it again.');
+  }
+  return { lat, lng };
+}
+
 // POST /api/auth/addresses  { label, address, isDefault }
 exports.addAddress = async (req, res, next) => {
   try {
-    const { label, address, isDefault } = req.body;
+    const { label, address, isDefault, note } = req.body;
+    let pin = null;
+    try { pin = readPin(req.body); } catch (e) { return res.status(400).json({ message: e.message }); }
     if (!address || address.trim().split(/\s+/).filter(Boolean).length < 4) {
       return res.status(400).json({ message: 'Please enter a full address of at least 4 words (street/house, area, city).' });
     }
@@ -128,7 +205,14 @@ exports.addAddress = async (req, res, next) => {
       return res.status(400).json({ message: `You can save up to ${MAX_SAVED_ADDRESSES} addresses. Delete one before adding another.` });
     }
     if (isDefault) user.addresses.forEach((a) => { a.isDefault = false; });
-    user.addresses.push({ label: label || 'Home', address: address.trim(), isDefault: Boolean(isDefault) || user.addresses.length === 0 });
+    user.addresses.push({
+      label: label || 'Home',
+      address: address.trim(),
+      lat: pin ? pin.lat : null,
+      lng: pin ? pin.lng : null,
+      note: String(note || '').trim().slice(0, 200),
+      isDefault: Boolean(isDefault) || user.addresses.length === 0,
+    });
     await user.save();
     res.status(201).json({ addresses: user.addresses });
   } catch (err) {
@@ -139,7 +223,10 @@ exports.addAddress = async (req, res, next) => {
 // PATCH /api/auth/addresses/:addressId  { label?, address?, isDefault? }
 exports.updateAddress = async (req, res, next) => {
   try {
-    const { label, address, isDefault } = req.body;
+    const { label, address, isDefault, note } = req.body;
+    let pin = null;
+    try { pin = readPin(req.body); } catch (e) { return res.status(400).json({ message: e.message }); }
+    if (note !== undefined) { /* applied below once the entry is loaded */ }
     if (address !== undefined && address.trim().split(/\s+/).filter(Boolean).length < 4) {
       return res.status(400).json({ message: 'Please enter a full address of at least 4 words (street/house, area, city).' });
     }
@@ -149,6 +236,8 @@ exports.updateAddress = async (req, res, next) => {
 
     if (label !== undefined) entry.label = label.trim() || 'Home';
     if (address !== undefined) entry.address = address.trim();
+    if (pin) { entry.lat = pin.lat; entry.lng = pin.lng; }
+    if (note !== undefined) entry.note = String(note || '').trim().slice(0, 200);
     if (isDefault) {
       user.addresses.forEach((a) => { a.isDefault = false; });
       entry.isDefault = true;

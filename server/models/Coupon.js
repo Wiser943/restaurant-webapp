@@ -22,6 +22,9 @@ const couponSchema = new mongoose.Schema(
 
     expiresAt: { type: Date, default: null },
     active: { type: Boolean, default: true },
+    // Only codes the admin ticks "Show on the Offers page" appear publicly.
+    // Everything else stays a code you hand out yourself.
+    isPublic: { type: Boolean, default: false },
 
     description: { type: String, trim: true }, // shown to admins in the list, not customers
   },

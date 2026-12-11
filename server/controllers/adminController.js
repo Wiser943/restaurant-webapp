@@ -5,6 +5,8 @@ const Coupon = require('../models/Coupon');
 const { getIO } = require('../config/socket');
 const chowdeck = require('../services/chowdeckClient');
 const { sendPushToUser } = require('../utils/sendPush');
+const { confirmPayment } = require('../utils/paymentApproval');
+const { grantOrderRewards } = require('../utils/loyalty');
 const { calculateVendorPayout, VALID_TIERS } = require('../utils/vendorPayout');
 
 // POST /api/admin/marketplace/payout  { subtotal, tier, chowsmart? }
@@ -110,56 +112,7 @@ exports.approvePayment = async (req, res, next) => {
     const order = await Order.findById(req.params.id).populate('user', 'name phone email');
     if (!order) return res.status(404).json({ message: 'Order not found.' });
 
-    order.paymentStatus = 'approved';
-    order.orderStatus = 'preparing';
-    order.paymentReviewedBy = req.user._id;
-    order.paymentReviewedAt = new Date();
-
-    // --- Scenario B trigger point ---
-    // Per spec: only once the customer has actually paid do we summon the
-    // Chowdeck rider. Everything before now was just a quote (a fee_id that
-    // expires) — this is the one place Create Delivery gets called.
-    if (order.delivery?.mode === 'CHOWDECK_RELAY' && order.delivery?.chowdeck?.feeId && !order.delivery.chowdeck.deliveryReference) {
-      try {
-        const deliveryReference = `MT-${order.orderNumber}`; // must be unique per Chowdeck's docs
-        const result = await chowdeck.createDelivery({
-          feeId: order.delivery.chowdeck.feeId,
-          reference: deliveryReference,
-          itemType: 'Food',
-          customerDeliveryNote: order.notes || undefined,
-          estimatedOrderAmount: order.totalAmount,
-          destination: {
-            name: order.user.name,
-            phone: order.user.phone || '',
-            email: order.user.email,
-          },
-        });
-
-        order.delivery.chowdeck.deliveryReference = result.deliveryReference || deliveryReference;
-        order.delivery.chowdeck.deliveryId = result.deliveryId;
-        order.delivery.chowdeck.status = result.status;
-        order.delivery.chowdeck.friendlyStatus = 'A Chowdeck rider has been requested for this order.';
-      } catch (err) {
-        // Payment approval should still succeed even if Chowdeck is briefly
-        // down — the admin sees the failure and can retry, rather than the
-        // whole approval failing because of a third-party outage.
-        console.error(`[approvePayment] Chowdeck Create Delivery failed for ${order.orderNumber}:`, err.message);
-        order.delivery.chowdeck.friendlyStatus = 'Could not reach Chowdeck to request a rider — retry from the order.';
-      }
-    }
-
-    await order.save();
-
-    // Push the update straight to the customer who placed it
-    getIO().to(`user:${order.user._id}`).emit('order:statusChanged', order);
-    getIO().to('admins').emit('order:updated', order);
-    sendPushToUser(order.user._id, {
-      title: `Order #${order.orderNumber} confirmed`,
-      body: 'Your payment was approved — your order is being prepared.',
-      url: `/order.html?id=${order._id}`,
-      tag: `order-${order._id}`,
-    }, { category: 'order' }).catch((err) => console.error('[approvePayment] push failed:', err.message));
-
+    await confirmPayment(order, { adminId: req.user._id, by: 'admin' });
     res.json({ order });
   } catch (err) {
     next(err);
@@ -211,6 +164,7 @@ exports.updateOrderStatus = async (req, res, next) => {
 
     order.orderStatus = req.body.orderStatus;
     await order.save();
+    if (order.orderStatus === 'completed') grantOrderRewards(order._id).catch((e) => console.error('[rewards]', e.message));
 
     getIO().to(`user:${order.user}`).emit('order:statusChanged', order);
 

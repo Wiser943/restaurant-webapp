@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <script>
     // Apply the saved theme before first paint, so there's no flash of the
     // wrong theme. Full toggle logic lives in /js/theme.js.
@@ -44,8 +44,13 @@
         <label for="password">Password</label>
         <input type="password" id="password" required minlength="6" placeholder="At least 6 characters" />
       </div>
+      <div class="field">
+        <label for="referral">Invite code (optional)</label>
+        <input type="text" id="referral" maxlength="12" autocapitalize="characters" placeholder="From a friend? Enter it here" style="text-transform:uppercase;" />
+      </div>
       <p class="error-text" id="error-text" style="display:none;"></p>
       <button type="submit" class="btn btn-primary btn-block" id="submit-btn">Create account</button>
+      <p class="helper-text" style="text-align:center; margin-top:12px; font-size:12.5px;">By creating an account you agree to our <a class="link-quiet" href="terms.html">Terms</a> and <a class="link-quiet" href="privacy.html">Privacy policy</a>.</p>
     </form>
 
     <p class="auth-switch">Already have an account? <a href="login.html" id="login-link">Log in</a></p>
@@ -53,6 +58,13 @@
   </div>
 
   <script src="js/api.js"></script>
+  <script>
+    // Invite links look like signup.html?ref=ABC123
+    (function () {
+      var ref = new URLSearchParams(window.location.search).get('ref');
+      if (ref) window.addEventListener('DOMContentLoaded', function () { document.getElementById('referral').value = ref.toUpperCase(); });
+    })();
+  </script>
   <script src="js/guest-cart.js"></script>
   <script>
     const params = new URLSearchParams(window.location.search);
@@ -74,6 +86,7 @@
           email: document.getElementById('email').value,
           phone: document.getElementById('phone').value,
           password: document.getElementById('password').value,
+          referralCode: document.getElementById('referral').value.trim() || undefined,
         });
         await GuestCart.mergeIntoAccount();
         window.location.href = next;

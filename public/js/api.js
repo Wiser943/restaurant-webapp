@@ -54,3 +54,36 @@ async function reorderToCart(items) {
   }
   return { added, skipped };
 }
+
+// Opens the live-updates socket if the socket.io script managed to load.
+// If it didn't (offline, blocked CDN, hosting without websockets) we hand
+// back a do-nothing stand-in so the page still loads instead of crashing.
+function getSocket() {
+  if (window.io) {
+    try { return window.io(); } catch (e) { /* fall through */ }
+  }
+  return { on() {}, emit() {}, off() {} };
+}
+
+// Runs fn every `ms` while the tab is visible. Live sockets don't work on
+// every host (Vercel can't hold them open), so pages that need fresh data
+// use this as a safety net; it is cheap and stops when the tab is hidden.
+function pollWhileVisible(fn, ms) {
+  let timer = null;
+  const tick = async () => {
+    if (!document.hidden) { try { await fn(); } catch (e) { /* try again next time */ } }
+    timer = setTimeout(tick, ms);
+  };
+  timer = setTimeout(tick, ms);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) fn().catch(() => {}); });
+  return () => clearTimeout(timer);
+}
+
+// Is the kitchen open? hours/busy/meal-of-the-day, cached for the page's life.
+let _siteStatusPromise = null;
+function getSiteStatus() {
+  if (!_siteStatusPromise) {
+    _siteStatusPromise = api.get('/settings/public').catch(() => null);
+  }
+  return _siteStatusPromise;
+}

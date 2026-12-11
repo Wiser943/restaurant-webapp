@@ -23,6 +23,8 @@ const RECOMMENDED = [
   { key: 'CHOWDECK_WEBHOOK_SECRET', hint: 'Chowdeck Dashboard -> Settings -> Developers', feature: 'Chowdeck webhook signature verification' },
   { key: 'VAPID_PUBLIC_KEY', hint: 'run: npm run generate-vapid-keys', feature: 'web push notifications' },
   { key: 'VAPID_PRIVATE_KEY', hint: 'run: npm run generate-vapid-keys', feature: 'web push notifications' },
+  { key: 'GEMINI_API_KEY', hint: 'https://aistudio.google.com/apikey', feature: 'automatic payment screenshot check' },
+  { key: 'RESEND_API_KEY', hint: 'https://resend.com (also set MAIL_FROM)', feature: 'password reset emails' },
 ];
 
 function checkEnv({ silent = false } = {}) {

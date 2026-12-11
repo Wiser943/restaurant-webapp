@@ -75,6 +75,11 @@ function render() {
           <span class="profile-row-trailing">${profileAddresses.length} saved</span>
           <i class="fa-solid fa-chevron-right profile-row-chevron"></i>
         </div>
+        <a class="profile-row" href="rewards.html">
+          <span class="profile-row-icon"><i class="fa-solid fa-gift"></i></span>
+          <span class="profile-row-label">Rewards &amp; invites</span>
+          <i class="fa-solid fa-chevron-right profile-row-chevron"></i>
+        </a>
         <div class="profile-row" onclick="window.location.href='favorites.html'">
           <span class="profile-row-icon"><i class="fa-solid fa-heart"></i></span>
           <span class="profile-row-label">Favorite Items</span>
@@ -93,12 +98,31 @@ function render() {
       </div>
     </div>
 
-    <div class="card profile-row-list" style="margin-bottom:18px;">
-      <div class="profile-row" onclick="window.location.href='support.html'">
-        <span class="profile-row-icon"><i class="fa-solid fa-circle-question"></i></span>
-        <span class="profile-row-label">Help &amp; Support</span>
-        <i class="fa-solid fa-chevron-right profile-row-chevron"></i>
+    <div class="profile-section">
+      <p class="profile-section-title">More</p>
+      <div class="card profile-row-list">
+        <a class="profile-row" href="offers.html">
+          <span class="profile-row-icon"><i class="fa-solid fa-tags"></i></span>
+          <span class="profile-row-label">Offers</span>
+          <i class="fa-solid fa-chevron-right profile-row-chevron"></i>
+        </a>
+        <a class="profile-row" href="help.html">
+          <span class="profile-row-icon"><i class="fa-solid fa-circle-question"></i></span>
+          <span class="profile-row-label">Help &amp; FAQ</span>
+          <i class="fa-solid fa-chevron-right profile-row-chevron"></i>
+        </a>
+        <a class="profile-row" href="support.html">
+          <span class="profile-row-icon"><i class="fa-solid fa-comments"></i></span>
+          <span class="profile-row-label">Chat with support</span>
+          <i class="fa-solid fa-chevron-right profile-row-chevron"></i>
+        </a>
+        <a class="profile-row" href="about.html">
+          <span class="profile-row-icon"><i class="fa-solid fa-store"></i></span>
+          <span class="profile-row-label">About &amp; contact</span>
+          <i class="fa-solid fa-chevron-right profile-row-chevron"></i>
+        </a>
       </div>
+      <p class="helper-text" style="text-align:center; margin:12px 0 18px;"><a class="link-quiet" href="terms.html">Terms</a> · <a class="link-quiet" href="privacy.html">Privacy</a></p>
     </div>
 
     <div class="card profile-row-list">

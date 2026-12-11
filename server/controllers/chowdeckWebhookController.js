@@ -123,6 +123,9 @@ exports.handleWebhook = async (req, res, next) => {
     if (payload.tracking_url) order.delivery.chowdeck.trackingUrl = payload.tracking_url;
 
     await order.save();
+    if (order.orderStatus === 'completed') {
+      require('../utils/loyalty').grantOrderRewards(order._id).catch((e) => console.error('[rewards]', e.message));
+    }
 
     // --- 6. Push the update to the customer's tracker screen in real time ---
     getIO().to(`user:${order.user}`).emit('order:statusChanged', order);

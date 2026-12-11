@@ -64,4 +64,16 @@ const Geo = {
       );
     });
   },
+
+  // Address text -> coordinates, via our own server (see geoController).
+  async search(query) {
+    const data = await api.get(`/geo/search?q=${encodeURIComponent(query)}`);
+    return data.results || [];
+  },
+
+  // Coordinates -> readable address, or null when nothing sensible is there.
+  async reverse(lat, lng) {
+    const data = await api.get(`/geo/reverse?lat=${lat}&lng=${lng}`);
+    return data.label || null;
+  },
 };

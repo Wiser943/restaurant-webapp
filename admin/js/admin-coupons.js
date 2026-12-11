@@ -129,6 +129,7 @@ function openCouponForm(coupon) {
       <div class="field"><label>Total usage limit (optional)</label><input id="cp-usage-limit" type="number" min="1" value="${coupon?.usageLimit ?? ''}" /></div>
       <div class="field"><label>Per-customer limit</label><input id="cp-per-user" type="number" min="1" value="${coupon?.perUserLimit ?? 1}" /></div>
       <div class="field"><label>Expires (optional)</label><input id="cp-expires" type="date" value="${coupon?.expiresAt ? new Date(coupon.expiresAt).toISOString().slice(0, 10) : ''}" /></div>
+      <label style="display:flex; align-items:center; gap:8px; margin:4px 0 14px; font-size:14px;"><input type="checkbox" id="cp-public" ${coupon?.isPublic ? 'checked' : ''} style="width:auto;" /> Show this code on the customer Offers page</label>
       <div class="field"><label>Note (admin-only, optional)</label><input id="cp-description" value="${coupon?.description || ''}" placeholder="e.g. Launch week promo" /></div>
       <div style="display:flex; gap:10px;">
         <button class="btn btn-primary" id="save-coupon-btn">Save</button>
@@ -152,6 +153,7 @@ function openCouponForm(coupon) {
       perUserLimit: document.getElementById('cp-per-user').value ? Number(document.getElementById('cp-per-user').value) : 1,
       expiresAt: document.getElementById('cp-expires').value || null,
       description: document.getElementById('cp-description').value,
+      isPublic: document.getElementById('cp-public').checked,
     };
 
     try {

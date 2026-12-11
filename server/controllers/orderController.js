@@ -8,6 +8,11 @@ const { normalizeCoords } = require('../utils/geo');
 const { sendPushToRole } = require('../utils/sendPush');
 const { validateCouponForUser } = require('./couponController');
 const Coupon = require('../models/Coupon');
+const PaymentInfo = require('../models/PaymentInfo');
+const { getSettings } = require('../utils/settings');
+const { describeStatus, isWithinSchedule } = require('../utils/hours');
+const verifier = require('../utils/paymentVerifier');
+const { confirmPayment } = require('../utils/paymentApproval');
 
 // Generates an orderNumber and retries on the (very unlikely) chance of a
 // collision, since it's a short code rather than a full UUID.
@@ -30,7 +35,23 @@ async function uniqueOrderNumber() {
 // stamped it via PATCH /admin/orders/:id/review-approve.
 exports.placeOrder = async (req, res, next) => {
   try {
-    const { addressId, deliveryAddress: manualAddress, notes, paymentMethod, customerLocation, couponCode, scheduledFor } = req.body;
+    const { addressId, deliveryAddress: manualAddress, notes, paymentMethod, customerLocation, couponCode, scheduledFor, tipAmount } = req.body;
+
+    // --- Are we taking orders? (opening hours + the admin's pause switch) ---
+    // A scheduled order is fine while closed, as long as it is booked for a
+    // time we will be open. Pausing blocks everything.
+    const settings = await getSettings();
+    const openNow = describeStatus(settings);
+    if (!openNow.open) {
+      const scheduledOk = !openNow.paused && scheduledFor && !Number.isNaN(new Date(scheduledFor).getTime())
+        && isWithinSchedule(settings.hours, new Date(scheduledFor));
+      if (!scheduledOk) {
+        return res.status(400).json({
+          message: `${openNow.message}${openNow.paused ? '' : ' You can still schedule an order for when we are open.'}`,
+          code: 'KITCHEN_CLOSED',
+        });
+      }
+    }
 
     // --- Schedule for later (optional) ---
     let scheduledForDate = null;
@@ -55,10 +76,16 @@ exports.placeOrder = async (req, res, next) => {
     // managed on the Addresses page) — resolved here, never trusted as raw
     // freeform text from the checkout form itself.
     let deliveryAddress = null;
+    let pinnedCoords = null; // the delivery point we price against
+    let deliveryNote = '';
     if (addressId) {
       const saved = req.user.addresses?.id ? req.user.addresses.id(addressId) : req.user.addresses?.find((a) => String(a._id) === String(addressId));
       if (!saved) return res.status(400).json({ message: 'That saved address could not be found. Please pick another.' });
       deliveryAddress = saved.address;
+      deliveryNote = saved.note || '';
+      if (Number.isFinite(saved.lat) && Number.isFinite(saved.lng)) {
+        pinnedCoords = { lat: saved.lat, lng: saved.lng };
+      }
     } else if (manualAddress && manualAddress.trim().split(/\s+/).filter(Boolean).length >= 4) {
       // Fallback: a manually-typed address (e.g. the geolocation tool failed
       // while adding one to the profile) — still requires a minimum of 4 words.
@@ -126,10 +153,25 @@ exports.placeOrder = async (req, res, next) => {
     // above — NEVER trust a fee/mode the client might have sent from an
     // earlier /api/delivery/quote call, since that's just a preview. This is
     // the one place a delivery fee actually gets attached to a real order.
+    // The delivery point is the saved address's pin. A location the browser
+    // sent is only a fallback for older addresses that were never pinned -
+    // otherwise someone ordering to a far address from their couch next door
+    // would get the free in-house rate.
+    let coordsSource = pinnedCoords;
+    if (!coordsSource && customerLocation) {
+      try { coordsSource = normalizeCoords(customerLocation); } catch (e) { coordsSource = null; }
+    }
+    if (!coordsSource) {
+      return res.status(400).json({
+        message: 'Please pin this address on the map before ordering, so we can work out delivery.',
+        code: 'ADDRESS_NOT_PINNED',
+      });
+    }
+
     let delivery = { mode: 'IN_HOUSE', fee: 0 };
-    if (customerLocation) {
+    {
       try {
-        const { lat, lng } = normalizeCoords(customerLocation);
+        const { lat, lng } = coordsSource;
         const resolved = await resolveDelivery({
           customerLat: lat,
           customerLng: lng,
@@ -149,11 +191,21 @@ exports.placeOrder = async (req, res, next) => {
         // entirely — fall back to in-house/₦0 and let an admin sort out
         // delivery manually, rather than losing the order altogether.
         console.error('[placeOrder] delivery resolution failed, falling back to IN_HOUSE:', err.message);
+        delivery = { mode: 'IN_HOUSE', fee: 0, customerLocation: { lat: coordsSource.lat, lng: coordsSource.lng }, needsReview: true };
       }
+    }
+    // Busy mode: still open, but pad the estimate we show.
+    if (settings.busy?.enabled && delivery.etaMinutes) {
+      delivery.etaMinutes += settings.busy.extraMinutes || 0;
+      if (delivery.etaAt) delivery.etaAt = new Date(new Date(delivery.etaAt).getTime() + (settings.busy.extraMinutes || 0) * 60000);
     }
     // The delivery fee (₦0 for in-house, Chowdeck's exact fare for relay) is
     // added straight onto what the customer is asked to pay.
     totalAmount += delivery.fee;
+
+    // Optional rider tip: whole Naira, capped so a typo can't charge ₦5,000,000.
+    const tip = Math.max(0, Math.min(Math.round(Number(tipAmount) || 0), 10000));
+    totalAmount += tip;
 
     // "Pay after delivery" is only ever offered when the customer is close
     // enough for our own in-house delivery — never on a Chowdeck Relay order,
@@ -173,6 +225,8 @@ exports.placeOrder = async (req, res, next) => {
       originalTotalAmount: totalAmount,
       paymentMethod: chosenPaymentMethod,
       deliveryAddress,
+      deliveryNote: deliveryNote || undefined,
+      tipAmount: tip,
       notes,
       delivery,
       couponCode: appliedCoupon?.code,
@@ -233,19 +287,80 @@ exports.submitPaymentProof = async (req, res, next) => {
     if (order.reviewStatus !== 'approved') {
       return res.status(400).json({ message: 'This order has not been approved yet — please wait for confirmation first.' });
     }
+    if (order.paymentStatus === 'approved') {
+      return res.status(400).json({ message: 'This order has already been paid.' });
+    }
 
     if (screenshotUrl) order.paymentProofUrl = screenshotUrl;
     order.paymentStatus = 'proof_submitted';
     order.paymentSubmittedAt = new Date();
-    await order.save();
 
-    getIO().to('admins').emit('order:updated', order);
+    // --- Automatic check (only if the admin switched it on) ---
+    // It can approve, never reject: anything it is unsure about stays
+    // "proof_submitted" for an admin, exactly as when this feature is off.
+    let autoVerified = false;
+    const settings = await getSettings();
+    if (settings.autoVerify?.enabled && order.paymentProofUrl && order.orderStatus !== 'cancelled') {
+      if (!verifier.isConfigured()) {
+        order.paymentCheck = { result: 'skipped', reasons: ['GEMINI_API_KEY is not set on the server.'], checkedAt: new Date() };
+      } else {
+        autoVerified = await runAutoCheck(order, settings);
+      }
+    }
 
-    res.json({ order, message: "Thanks — we'll confirm your payment shortly." });
+    if (autoVerified) {
+      await order.populate('user', 'name phone email');
+      await confirmPayment(order, { by: 'ai' });
+    } else {
+      await order.save();
+      getIO().to('admins').emit('order:updated', order);
+    }
+
+    res.json({
+      order,
+      autoVerified,
+      message: autoVerified
+        ? 'Payment confirmed. Your order is being prepared.'
+        : "Thanks — we'll confirm your payment shortly.",
+    });
   } catch (err) {
     next(err);
   }
 };
+
+// Reads the screenshot with Gemini and judges it against this order. Fills
+// order.paymentCheck either way; returns true only when it is safe to approve.
+async function runAutoCheck(order, settings) {
+  const check = { result: 'needs_admin', reasons: [], checkedAt: new Date() };
+  try {
+    const image = await verifier.fetchProofImage(order.paymentProofUrl);
+    check.imageHash = image.hash;
+
+    const receipt = await verifier.extractReceipt(image);
+    check.reference = receipt.reference ? String(receipt.reference).trim() : undefined;
+    check.amountRead = typeof receipt.amount === 'number' ? receipt.amount : undefined;
+
+    // The same receipt (same file, or same bank reference) can only pay for one order.
+    const same = [{ 'paymentCheck.imageHash': image.hash }];
+    if (check.reference) same.push({ 'paymentCheck.reference': check.reference });
+    const duplicate = await Order.findOne({ _id: { $ne: order._id }, $or: same }).select('orderNumber');
+
+    const paymentInfo = await PaymentInfo.findOne().sort({ createdAt: -1 });
+    const verdict = verifier.evaluateReceipt({
+      receipt, order, paymentInfo, settings,
+      approvedAt: order.reviewedAt,
+      duplicateOf: duplicate?.orderNumber,
+    });
+    check.reasons = verdict.reasons;
+    check.result = verdict.approved ? 'auto_approved' : 'needs_admin';
+  } catch (err) {
+    console.error(`[autoVerify] ${order.orderNumber}:`, err.message);
+    check.result = 'error';
+    check.reasons = ["The automatic check couldn't finish, so this needs a manual look."];
+  }
+  order.paymentCheck = check;
+  return check.result === 'auto_approved';
+}
 
 // Tiny local formatter so push payloads read like "₦4,500" without pulling
 // in a frontend-only helper.

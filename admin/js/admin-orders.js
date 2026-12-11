@@ -87,7 +87,12 @@ function renderGateBadges(o) {
   } else if (o.paymentStatus === 'rejected') {
     badges.push(`<span class="badge badge-rejected"><i class="fa-solid fa-xmark"></i> Payment rejected</span>`);
   } else if (o.paymentStatus === 'approved') {
-    badges.push(`<span class="badge badge-approved"><i class="fa-solid fa-check"></i> Payment confirmed</span>`);
+    badges.push(o.paymentApprovedBy === 'ai'
+      ? `<span class="badge badge-approved"><i class="fa-solid fa-wand-magic-sparkles"></i> Paid · checked by AI</span>`
+      : `<span class="badge badge-approved"><i class="fa-solid fa-check"></i> Payment confirmed</span>`);
+  }
+  if (o.delivery?.needsReview && !['completed', 'cancelled'].includes(o.orderStatus)) {
+    badges.push(`<span class="badge badge-rejected"><i class="fa-solid fa-triangle-exclamation"></i> Check delivery fee</span>`);
   }
   return badges.join(' ');
 }
@@ -162,6 +167,9 @@ async function fetchAndRender() {
 
       ${o.notes ? `<p style="font-size:13px; margin:0 0 10px; padding:8px 10px; background:rgba(255,138,61,0.08); border-radius:8px;"><strong>Customer note:</strong> ${o.notes}</p>` : ''}
       ${o.deliveryAddress ? `<p style="font-size:13px; margin:0 0 10px;"><strong>Delivery:</strong> ${o.deliveryAddress}</p>` : ''}
+      ${o.deliveryNote ? `<p style="font-size:13px; margin:0 0 10px; padding:8px 10px; background:rgba(255,138,61,0.08); border-radius:8px;"><strong>Rider note:</strong> ${o.deliveryNote}</p>` : ''}
+      ${o.tipAmount ? `<p style="font-size:13px; margin:0 0 10px;"><strong>Rider tip:</strong> ${currency(o.tipAmount)}</p>` : ''}
+      ${o.paymentCheck?.result && o.paymentCheck.result !== 'auto_approved' && o.paymentStatus === 'proof_submitted' ? `<p style="font-size:13px; margin:0 0 10px; padding:8px 10px; background:rgba(224,90,90,0.1); border-radius:8px;"><strong>Automatic check couldn't confirm:</strong> ${(o.paymentCheck.reasons || []).join(' ')}</p>` : ''}
       ${wasAdjusted && o.priceAdjustmentReason ? `<p class="helper-text" style="font-size:12px; margin:0 0 10px;">Adjusted because: ${o.priceAdjustmentReason}</p>` : ''}
       ${o.assignedSupplierName ? `<p class="helper-text" style="font-size:12px; margin:0 0 10px;"><i class="fa-solid fa-motorcycle"></i> Rider: ${o.assignedSupplierName}</p>` : ''}
       ${(o.rejectionReason && (o.reviewStatus === 'rejected' || o.paymentStatus === 'rejected')) ? `<p style="font-size:13px; margin:0 0 10px; padding:8px 10px; background:rgba(224,90,90,0.1); border-radius:8px;"><strong>Rejection reason:</strong> ${o.rejectionReason}</p>` : ''}

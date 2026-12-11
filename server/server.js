@@ -26,9 +26,15 @@ const pushRoutes = require('./routes/pushRoutes');
 const chowdeckWebhookRoutes = require('./routes/chowdeckWebhookRoutes');
 const reviewRoutes = require('./routes/reviewRoutes');
 const couponRoutes = require('./routes/couponRoutes');
+const geoRoutes = require('./routes/geoRoutes');
+const settingsRoutes = require('./routes/settingsRoutes');
+const rewardsRoutes = require('./routes/rewardsRoutes');
+const { securityHeaders, rateLimit } = require('./middleware/security');
 
 const app = express();
 const server = http.createServer(app);
+app.set('trust proxy', 1); // behind Vercel/Netlify: use the real client IP for rate limits
+app.use(securityHeaders);
 
 connectDB();
 initSocket(server, process.env.CLIENT_URL);
@@ -76,6 +82,15 @@ app.use(express.json());
 app.use(cookieParser());
 
 // ---- API routes (all under /api/...) ----
+// Rate limits: tight on anything that can be brute-forced or spammed.
+const authLimit = rateLimit({ name: 'auth', windowMs: 15 * 60 * 1000, max: 20 });
+app.use('/api/auth/login', authLimit);
+app.use('/api/auth/signup', authLimit);
+app.use('/api/auth/forgot-password', rateLimit({ name: 'forgot', windowMs: 60 * 60 * 1000, max: 5, message: 'Too many reset requests. Please try again in an hour.' }));
+app.use('/api/auth/reset-password', authLimit);
+app.use('/api/geo', rateLimit({ name: 'geo', windowMs: 60 * 1000, max: 40 }));
+app.use('/api/orders', rateLimit({ name: 'orders', windowMs: 60 * 1000, max: 60 }));
+app.use('/api', rateLimit({ name: 'api', windowMs: 60 * 1000, max: 600 }));
 app.use('/api/auth', authRoutes);
 app.use('/api/menu', menuRoutes);
 app.use('/api/banners', bannerRoutes);
@@ -90,6 +105,9 @@ app.use('/api/delivery', deliveryRoutes);
 app.use('/api/push', pushRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/coupons', couponRoutes);
+app.use('/api/geo', geoRoutes);
+app.use('/api/settings', settingsRoutes);
+app.use('/api/rewards', rewardsRoutes);
 app.get('/api/health', (req, res) => res.json({ status: 'ok', env: envStatus }));
 
 // ---- Static File Serving ----
@@ -98,6 +116,13 @@ app.use('/admin', express.static(path.join(__dirname, '..', 'admin')));
 app.use('/supplier', express.static(path.join(__dirname, '..', 'supplier')));
 
 app.use('/api', notFound);
+
+// Anything else that is a page request gets a proper 404 page, not a blank
+// error. (Real files were already served by express.static above.)
+app.use((req, res, next) => {
+  if (req.method !== 'GET' || !req.accepts('html')) return next();
+  res.status(404).sendFile(path.join(__dirname, '..', 'public', '404.html'));
+});
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;

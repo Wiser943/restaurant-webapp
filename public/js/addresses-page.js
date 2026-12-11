@@ -1,14 +1,16 @@
 // Logic for the "My Addresses" page: add / edit / delete saved delivery
-// addresses (max 2). Adding one first tries to use the browser's location
-// (reverse-geocoded into a readable address the customer can still edit);
-// if that location tool isn't working, it falls straight back to a manual
-// text field (minimum 4 words).
+// addresses (max 2). Every address is pinned on a map; the pin (lat/lng) is
+// what delivery distance and fee are worked out from, and the text is what
+// the rider reads. Pinning can be done by searching, moving the map, or
+// tapping "use my current location" (permission is only asked on that tap).
 
 const MAX_ADDRESSES = 2;
 const MIN_ADDRESS_WORDS = 4;
 
 let addresses = [];
 const nextParam = new URLSearchParams(window.location.search).get('next');
+const editParam = new URLSearchParams(window.location.search).get('edit');
+let formPin = null; // { lat, lng } for the form currently open
 
 async function loadAddresses() {
   try {
@@ -22,6 +24,10 @@ async function loadAddresses() {
     addresses = data.addresses || [];
   } catch (e) { addresses = []; }
   render();
+  if (editParam) {
+    const target = addresses.find((a) => a._id === editParam);
+    if (target) openForm(target);
+  }
 }
 
 function wordCount(str) {
@@ -46,6 +52,10 @@ function render() {
                 ${a.isDefault ? '<span class="badge badge-approved" style="font-size:10px;">Default</span>' : ''}
               </p>
               <p class="helper-text" style="margin:0; word-break:break-word;">${escapeHtml(a.address)}</p>
+              ${a.note ? `<p class="helper-text" style="margin:4px 0 0;"><i class="fa-regular fa-message"></i> ${escapeHtml(a.note)}</p>` : ''}
+              ${hasPin(a)
+                ? '<p class="pin-status pinned"><i class="fa-solid fa-circle-check"></i> Pinned on map</p>'
+                : '<p class="pin-status unpinned"><i class="fa-solid fa-triangle-exclamation"></i> Not pinned yet. Edit it to pin the spot so we can price delivery.</p>'}
             </div>
             <div style="display:flex; gap:8px; flex:0 0 auto;">
               <button class="btn btn-ghost btn-sm edit-addr-btn" data-id="${a._id}" aria-label="Edit"><i class="fa-solid fa-pen"></i></button>
@@ -85,11 +95,13 @@ function openForm(existing) {
     <div class="card" style="padding:18px; margin-top:16px;" id="address-form-card">
       <p class="eyebrow" style="margin-bottom:12px;">${isEdit ? 'Edit address' : 'New address'}</p>
 
-      <div id="locate-row" style="display:flex; gap:10px; margin-bottom:14px; flex-wrap:wrap;">
-        <button class="btn btn-ghost btn-sm" id="locate-btn"><i class="fa-solid fa-location-crosshairs"></i> Use my current location</button>
-        <button class="btn btn-ghost btn-sm" id="manual-btn"><i class="fa-solid fa-pen"></i> Type it myself</button>
+      <div class="pin-box" id="pin-box">
+        <div class="pin-box-text">
+          <strong id="pin-title"></strong>
+          <span class="helper-text" id="pin-sub"></span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="pin-btn"></button>
       </div>
-      <p class="helper-text" id="locate-status" style="display:none; margin-bottom:10px;"></p>
 
       <div class="field">
         <label for="addr-label">Label</label>
@@ -107,6 +119,11 @@ function openForm(existing) {
         <span class="error-text" id="addr-error" style="display:none;"></span>
       </div>
 
+      <div class="field">
+        <label for="addr-note">Note for the rider <span class="helper-text" style="font-size:12px;">(optional)</span></label>
+        <input type="text" id="addr-note" maxlength="200" value="${existing ? escapeHtml(existing.note || '') : ''}" placeholder="e.g. Blue gate, call when you arrive" />
+      </div>
+
       <label style="display:flex; align-items:center; gap:8px; margin-bottom:16px; font-size:14px;">
         <input type="checkbox" id="addr-default" ${existing?.isDefault ? 'checked' : ''} style="width:auto;" />
         Use as my default address
@@ -119,48 +136,46 @@ function openForm(existing) {
     </div>
   `;
 
-  document.getElementById('locate-btn').addEventListener('click', () => useCurrentLocation());
-  document.getElementById('manual-btn').addEventListener('click', () => {
-    document.getElementById('locate-row').style.display = 'none';
-    document.getElementById('locate-status').style.display = 'none';
-    document.getElementById('addr-text').focus();
-  });
+  formPin = hasPin(existing) ? { lat: existing.lat, lng: existing.lng } : null;
+  refreshPinBox();
+  document.getElementById('pin-btn').addEventListener('click', () => pinOnMap());
+  if (!isEdit) pinOnMap(); // new address: start with the map, it does most of the typing for you
   document.getElementById('cancel-addr-btn').addEventListener('click', () => { wrap.innerHTML = ''; });
   document.getElementById('save-addr-btn').addEventListener('click', () => submitForm(existing?._id));
 
   document.getElementById('address-form-card').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
-async function useCurrentLocation() {
-  const statusEl = document.getElementById('locate-status');
-  statusEl.style.display = 'block';
-  statusEl.textContent = 'Finding your location…';
+function hasPin(a) {
+  return Boolean(a) && Number.isFinite(a.lat) && Number.isFinite(a.lng);
+}
 
-  try {
-    const loc = await Geo.getCustomerLocation();
-    statusEl.textContent = 'Looking up the address for that spot…';
+function refreshPinBox() {
+  const box = document.getElementById('pin-box');
+  if (!box) return;
+  box.classList.toggle('is-pinned', Boolean(formPin));
+  document.getElementById('pin-title').innerHTML = formPin
+    ? '<i class="fa-solid fa-circle-check"></i> Location pinned'
+    : '<i class="fa-solid fa-location-dot"></i> Location not pinned';
+  document.getElementById('pin-sub').textContent = formPin
+    ? 'Delivery is priced from this spot.'
+    : 'Pin the spot on the map so we can work out your delivery fee.';
+  document.getElementById('pin-btn').textContent = formPin ? 'Move pin' : 'Pin on map';
+}
 
-    try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${loc.lat}&lon=${loc.lng}`);
-      const data = await res.json();
-      if (data?.display_name) {
-        document.getElementById('addr-text').value = data.display_name;
-        statusEl.textContent = 'Got a rough address below — please check and edit it before saving.';
-      } else {
-        throw new Error('No address found for that location.');
-      }
-    } catch (geocodeErr) {
-      // The location tool worked, but couldn't be turned into an address —
-      // fall back to manual entry rather than blocking the customer.
-      statusEl.textContent = "Couldn't turn your location into an address — please type it in below.";
-      document.getElementById('addr-text').focus();
-    }
-  } catch (locErr) {
-    // The location tool itself isn't working (denied, unsupported, timed
-    // out, etc.) — fall back to manual entry, per spec.
-    statusEl.textContent = `${locErr.message} You can type your address below instead.`;
-    document.getElementById('addr-text').focus();
+async function pinOnMap() {
+  const spot = await LocationPicker.open(formPin || {});
+  if (!spot) return;
+  formPin = { lat: spot.lat, lng: spot.lng };
+  refreshPinBox();
+  const textEl = document.getElementById('addr-text');
+  // Fill the text from the map only if the customer hasn't typed their own.
+  if (spot.label && wordCount(textEl.value) < MIN_ADDRESS_WORDS) {
+    textEl.value = spot.label;
   }
+  textEl.focus();
+  const errorEl = document.getElementById('addr-error');
+  if (errorEl) errorEl.style.display = 'none';
 }
 
 async function submitForm(existingId) {
@@ -169,6 +184,7 @@ async function submitForm(existingId) {
   const label = document.getElementById('addr-label').value;
   const address = document.getElementById('addr-text').value.trim();
   const isDefault = document.getElementById('addr-default').checked;
+  const note = document.getElementById('addr-note').value.trim();
 
   if (wordCount(address) < MIN_ADDRESS_WORDS) {
     errorEl.textContent = `Please add a bit more detail — at least ${MIN_ADDRESS_WORDS} words. ${wordCount(address)}/${MIN_ADDRESS_WORDS} so far.`;
@@ -176,12 +192,18 @@ async function submitForm(existingId) {
     document.getElementById('addr-text').classList.add('input-invalid');
     return;
   }
+  if (!formPin) {
+    errorEl.textContent = 'Please pin this address on the map so we can work out delivery.';
+    errorEl.style.display = 'block';
+    return;
+  }
   errorEl.style.display = 'none';
 
   btn.disabled = true;
   btn.textContent = 'Saving…';
   try {
-    await saveAddress(existingId, { label, address, isDefault });
+    await saveAddress(existingId, { label, address, isDefault, note, lat: formPin.lat, lng: formPin.lng });
+    if (nextParam) { window.location.href = nextParam; return; }
     document.getElementById('address-form-wrap').innerHTML = '';
   } catch (err) {
     errorEl.textContent = err.message;

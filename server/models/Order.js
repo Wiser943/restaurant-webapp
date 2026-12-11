@@ -35,6 +35,10 @@ const deliverySchema = new mongoose.Schema(
     },
     distanceKm: { type: Number },
 
+    // True when the delivery fee could not be quoted at checkout (e.g. the
+    // rider service was unreachable), so an admin should confirm it by hand.
+    needsReview: { type: Boolean, default: false },
+
     // What the customer is actually charged for delivery. ₦0 for IN_HOUSE;
     // for CHOWDECK_RELAY this is the exact rider fare from Chowdeck's quote,
     // passed straight through with no markup.
@@ -133,6 +137,22 @@ const orderSchema = new mongoose.Schema(
     paymentProofUrl: { type: String },
     paymentSubmittedAt: { type: Date }, // when the customer marked payment as sent
 
+    // Who confirmed the money: an admin by hand, or the automatic screenshot
+    // check. The admin dashboard shows a badge so AI-approved orders can be
+    // spot-checked.
+    paymentApprovedBy: { type: String, enum: ['admin', 'ai'] },
+
+    // What the automatic check found. Kept even when it passed the order to
+    // an admin, so the admin can see exactly why it wasn't sure.
+    paymentCheck: {
+      result: { type: String, enum: ['auto_approved', 'needs_admin', 'error', 'skipped'] },
+      reasons: [{ type: String }],
+      reference: { type: String, index: true }, // transaction reference read from the receipt
+      imageHash: { type: String, index: true }, // SHA-256 of the screenshot file
+      amountRead: { type: Number },
+      checkedAt: { type: Date },
+    },
+
     orderStatus: {
       type: String,
       enum: ['pending', 'awaiting_payment', 'preparing', 'out_for_delivery', 'completed', 'cancelled'],
@@ -153,6 +173,13 @@ const orderSchema = new mongoose.Schema(
     deliveryIssue: { type: String }, // set if the supplier reports a problem
 
     deliveryAddress: { type: String },
+    // Gate/landmark/"call me" instructions saved with the address.
+    deliveryNote: { type: String },
+    // Optional tip for the rider, added to totalAmount at checkout.
+    tipAmount: { type: Number, default: 0 },
+    // Set once loyalty points / referral rewards were handed out for this
+    // order, so a delivered order can never pay out twice.
+    rewardsGranted: { type: Boolean, default: false },
     // Free-text extra detail the customer added at checkout (e.g. "no onions
     // please, and can you add extra suya spice?"). Admins see this while
     // reviewing the order and can adjust totalAmount if it changes the price.

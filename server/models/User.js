@@ -14,10 +14,26 @@ const userSchema = new mongoose.Schema(
       {
         label: { type: String, trim: true, default: 'Home' },
         address: { type: String, trim: true, required: true },
+        // Pinned coordinates. Delivery distance/fee is worked out from these,
+        // never from wherever the customer happens to be standing at checkout.
+        lat: { type: Number, default: null },
+        lng: { type: Number, default: null },
+        // "Blue gate, call when you arrive" - shown to the rider.
+        note: { type: String, trim: true, default: '', maxlength: 200 },
         isDefault: { type: Boolean, default: false },
       },
     ],
     favorites: [{ type: mongoose.Schema.Types.ObjectId, ref: 'MenuItem' }],
+
+    // Password reset: only a hash of the emailed token is stored.
+    resetTokenHash: { type: String, default: null },
+    resetTokenExpires: { type: Date, default: null },
+
+    // Rewards: points from delivered orders + a code to invite friends.
+    referralCode: { type: String, unique: true, sparse: true },
+    referredBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    referralRewardPaid: { type: Boolean, default: false },
+    loyaltyPoints: { type: Number, default: 0 },
 
     // Push notification preferences - both default on (opt-out, not opt-in),
     // matching what people expect from an order-tracking app.

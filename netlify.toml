@@ -23,8 +23,8 @@
   to = "/supplier/:splat"
   status = 200
 
-# Fallback for main user single-page routes
+# Unknown pages get a real 404 page (not a silent copy of the home page)
 [[redirects]]
   from = "/*"
-  to = "/index.html"
-  status = 200
+  to = "/404.html"
+  status = 404

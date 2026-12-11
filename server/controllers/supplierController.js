@@ -49,6 +49,7 @@ exports.markDelivered = async (req, res, next) => {
     order.orderStatus = 'completed';
     order.deliveredAt = new Date();
     await order.save();
+    require('../utils/loyalty').grantOrderRewards(order._id).catch((e) => console.error('[rewards]', e.message));
 
     getIO().to(`user:${order.user}`).emit('order:statusChanged', order);
     getIO().to('admins').emit('order:updated', order);
