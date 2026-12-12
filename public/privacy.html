@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem('vck_theme') === 'light') {
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
+      } catch (e) { /* ignore */ }
+    })();
+  </script>
+  <title>Privacy — VC Kitchen</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#16120e" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/profile.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+</head>
+<body>
+  <script src="/js/ui.js"></script>
+  <script src="/js/theme.js"></script>
+  <div id="topbar"></div>
+
+  <div class="container" data-w="read" style="max-width: 520px;">
+    <button class="profile-icon-btn" onclick="history.length > 1 ? history.back() : (location.href = 'account.html')" aria-label="Go back" style="margin-top:12px;"><i class="fa-solid fa-chevron-left"></i></button>
+    <div class="page-head">
+      <h1 class="display">Privacy</h1>
+      <p>Last updated December 2026</p>
+    </div>
+    <div class="legal">
+      <h2>What we collect</h2>
+      <p>Your name, email and phone number, your saved delivery addresses (including the map pin), your cart, orders and reviews, and any messages you send to support.</p>
+      <h2>Your location</h2>
+      <p>We only ask your device for its location when you tap <strong>Use my current location</strong> while pinning an address. The pin you confirm is saved with that address and used to work out distance and delivery fees and to guide the rider. We do not track you in the background.</p>
+      <h2>How we use it</h2>
+      <ul>
+        <li>To prepare, price and deliver your orders.</li>
+        <li>To send order updates and, if you allow it, promotions.</li>
+        <li>To help you through support.</li>
+      </ul>
+      <h2>Who sees it</h2>
+      <p>Our team, and delivery riders for the orders they carry. Address searches are handled by an address lookup service, and delivery may be booked through a dispatch partner, which receives the pickup and drop-off points for that trip.</p>
+      <h2>Your choices</h2>
+      <p>Edit or delete saved addresses any time under Profile. Turn notifications off in Profile, then Notifications. To ask for your data to be removed, contact us through the <a href="about.html">contact page</a>.</p>
+    </div>
+  </div>
+
+  <div id="tabbar"></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/guest-cart.js"></script>
+  <script src="js/push.js"></script>
+  <script src="js/nav.js"></script>
+</body>
+</html>
