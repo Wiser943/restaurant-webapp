@@ -106,7 +106,7 @@ exports.placeOrder = async (req, res, next) => {
 
     for (const cartItem of cart.items) {
       const menuItem = cartItem.menuItem;
-      if (!menuItem || !menuItem.isAvailable) {
+      if (!menuItem || !menuItem.isAvailable || menuItem.comingSoon) {
         return res.status(400).json({ message: `${menuItem?.name || 'An item'} is no longer available.` });
       }
       // Use the CURRENT price at checkout time, not the stale priceAtAdd,

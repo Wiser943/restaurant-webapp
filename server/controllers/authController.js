@@ -59,6 +59,28 @@ exports.login = async (req, res, next) => {
   }
 };
 
+// GET /api/auth/referral/:code  (public)
+// Lets the signup page say "Ada invited you" and confirm the code is real
+// before the new person has an account. Only a first name is revealed.
+exports.getReferralInfo = async (req, res, next) => {
+  try {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{4,12}$/.test(code)) return res.json({ valid: false });
+    const referrer = await User.findOne({ referralCode: code, isActive: { $ne: false } }).select('name');
+    if (!referrer) return res.json({ valid: false });
+    const { getSettings } = require('../utils/settings');
+    const settings = await getSettings();
+    res.json({
+      valid: true,
+      referrerFirstName: referrer.name.split(' ')[0],
+      rewardNaira: settings.rewards?.referralRewardNaira ?? 500,
+      minOrder: settings.rewards?.referralMinOrder ?? 2000,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
 // POST /api/auth/forgot-password  { email }
 // Always answers the same way, whether or not the email has an account, so
 // the form can't be used to find out who is registered.

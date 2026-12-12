@@ -7,7 +7,8 @@ const menuItemSchema = new mongoose.Schema(
     images: [{ type: String }],
     category: { type: String, required: true, trim: true }, // e.g. "Always Available", "Specials", "Drinks"
 
-    currentPrice: { type: Number, required: true },
+    // A coming-soon dish may not have a price decided yet.
+    currentPrice: { type: Number, required: function () { return !this.comingSoon; }, default: 0 },
     previousPrice: { type: Number, default: null }, // null until the price has changed at least once
     priceUpdatedAt: { type: Date, default: Date.now },
 
@@ -20,6 +21,12 @@ const menuItemSchema = new mongoose.Schema(
 
     // whether it can be ordered right now (kitchen ran out, etc.)
     isAvailable: { type: Boolean, default: true },
+
+    // "Coming soon" teaser: shown to customers in its own section, never in
+    // the orderable menu, until an admin launches it.
+    comingSoon: { type: Boolean, default: false },
+    expectedDate: { type: Date, default: null }, // optional launch date
+    teaser: { type: String, trim: true, maxlength: 120, default: '' },
 
     tags: [{ type: String }],
 

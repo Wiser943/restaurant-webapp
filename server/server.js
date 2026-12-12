@@ -88,6 +88,7 @@ app.use('/api/auth/login', authLimit);
 app.use('/api/auth/signup', authLimit);
 app.use('/api/auth/forgot-password', rateLimit({ name: 'forgot', windowMs: 60 * 60 * 1000, max: 5, message: 'Too many reset requests. Please try again in an hour.' }));
 app.use('/api/auth/reset-password', authLimit);
+app.use('/api/auth/referral', rateLimit({ name: 'referral', windowMs: 15 * 60 * 1000, max: 60 }));
 app.use('/api/geo', rateLimit({ name: 'geo', windowMs: 60 * 1000, max: 40 }));
 app.use('/api/orders', rateLimit({ name: 'orders', windowMs: 60 * 1000, max: 60 }));
 app.use('/api', rateLimit({ name: 'api', windowMs: 60 * 1000, max: 600 }));

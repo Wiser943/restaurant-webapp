@@ -209,6 +209,14 @@ socket.on('banner:updated', (banner) => {
 socket.on('banner:deleted', ({ id }) => { banners = banners.filter((b) => b._id !== id); renderBanners(); });
 
 function upsertItem(item) {
+  // Announced-but-not-launched dishes live in their own "Coming soon" row.
+  // If a dish was just launched it arrives here as a normal item and joins the menu.
+  if (item.comingSoon) {
+    allItems = allItems.filter((i) => i._id !== item._id);
+    renderCategories();
+    renderGrid();
+    return;
+  }
   const exists = allItems.some((i) => i._id === item._id);
   allItems = exists ? allItems.map((i) => (i._id === item._id ? item : i)) : [item, ...allItems];
   renderCategories();

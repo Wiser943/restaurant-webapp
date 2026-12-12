@@ -37,6 +37,13 @@ async function loadItem() {
 
   renderItem();
 
+  if (item.comingSoon) {
+    // Nothing to review yet, and nothing to order.
+    const wrap = document.getElementById('reviews-wrap');
+    if (wrap) wrap.innerHTML = '';
+    return;
+  }
+
   try {
     const data = await api.get(`/reviews/menu/${itemId}`);
     reviews = data.reviews;
@@ -199,20 +206,26 @@ function renderItem() {
 
   document.getElementById('item-sheet').innerHTML = `
     <div class="tag-row">
-      ${!item.isAvailable ? '<span class="tag tag-sold-out">Sold out</span>' : '<span class="tag tag-ready">Ready now</span>'}
+      ${item.comingSoon ? '<span class="tag tag-soon">Coming soon</span>' : !item.isAvailable ? '<span class="tag tag-sold-out">Sold out</span>' : '<span class="tag tag-ready">Ready now</span>'}
       ${item.isAlwaysOnMenu ? '<span class="tag tag-staple">Always on the menu</span>' : ''}
       ${item.ratingCount ? `<span class="star-rating"><span class="stars">${starsHtml(item.ratingAvg)}</span><span class="rating-count">${item.ratingAvg.toFixed(1)} (${item.ratingCount})</span></span>` : ''}
     </div>
     <div class="title-row">
       <h1 class="display">${item.name}</h1>
       <div class="price-block">
-        <span class="price">${currency(item.currentPrice)}</span>
+        ${item.comingSoon && !(item.currentPrice > 0) ? '' : `<span class="price">${item.comingSoon ? 'Expected ' : ''}${currency(item.currentPrice)}</span>`}
         ${priceIncreased ? `<span class="price-old">${currency(item.previousPrice)}</span>` : ''}
       </div>
     </div>
     ${item.description ? renderDescription(item.description) : ''}
+    ${item.comingSoon ? `
+      <div class="soon-panel">
+        <i class="fa-regular fa-clock"></i>
+        <div><strong>${expectedLabel(item.expectedDate)}</strong>
+        <span>${item.teaser ? escapeHtml(item.teaser) : "We're getting this one ready. Check back soon."}</span></div>
+      </div>` : ''}
     <div class="ticket-tear"></div>
-    <div class="qty-row">
+    ${item.comingSoon ? '' : `<div class="qty-row">
       <span class="qty-label">Quantity</span>
       <div class="stepper">
         <button id="qty-minus" aria-label="Decrease quantity"><i class="fa-solid fa-minus"></i></button>
@@ -220,11 +233,13 @@ function renderItem() {
         <button id="qty-plus" aria-label="Increase quantity"><i class="fa-solid fa-plus"></i></button>
       </div>
     </div>
-    ${renderExtras()}
+    ${renderExtras()}`}
   `;
 
-  document.getElementById('qty-minus').addEventListener('click', () => { quantity = Math.max(1, quantity - 1); updateQtyAndButton(); });
-  document.getElementById('qty-plus').addEventListener('click', () => { quantity += 1; updateQtyAndButton(); });
+  if (!item.comingSoon) {
+    document.getElementById('qty-minus').addEventListener('click', () => { quantity = Math.max(1, quantity - 1); updateQtyAndButton(); });
+    document.getElementById('qty-plus').addEventListener('click', () => { quantity += 1; updateQtyAndButton(); });
+  }
 
   bindExtraControls();
   bindDescriptionToggle();
@@ -308,8 +323,9 @@ function updateQtyAndButton() {
 function updateAddButton() {
   const btn = document.getElementById('add-btn');
   const total = item.currentPrice * quantity + extrasTotal();
-  btn.disabled = !item.isAvailable;
-  if (!item.isAvailable) btn.textContent = 'Currently unavailable';
+  btn.disabled = !item.isAvailable || item.comingSoon;
+  if (item.comingSoon) btn.textContent = 'Coming soon';
+  else if (!item.isAvailable) btn.textContent = 'Currently unavailable';
   else btn.textContent = `Add to Cart · ${currency(total)}`;
 }
 

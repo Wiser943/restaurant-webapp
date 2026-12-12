@@ -51,6 +51,7 @@ function renderRewards() {
         <button type="button" class="btn btn-ghost btn-sm" id="copy-ref-btn"><i class="fa-regular fa-copy"></i> Copy</button>
       </div>
       <button type="button" class="btn btn-primary btn-block" id="share-btn" style="margin-top:12px;"><i class="fa-solid fa-share-nodes"></i> Share invite link</button>
+      <a class="btn btn-ghost btn-block" href="invite.html" style="margin-top:8px;"><i class="fa-solid fa-qrcode"></i> Show my QR code</a>
       <p class="helper-text" style="margin:10px 0 0; text-align:center;">${d.invited} friend${d.invited === 1 ? '' : 's'} joined with your code</p>
     </div>
 

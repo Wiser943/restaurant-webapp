@@ -87,3 +87,30 @@ function getSiteStatus() {
   }
   return _siteStatusPromise;
 }
+
+// "Expected Fri 20 Dec", or just "Coming soon" when there is no date (or it has passed).
+function expectedLabel(dateStr) {
+  if (!dateStr) return 'Coming soon';
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime()) || d.getTime() < Date.now() - 24 * 3600 * 1000) return 'Coming soon';
+  return `Expected ${d.toLocaleDateString('en-NG', { weekday: 'short', day: 'numeric', month: 'short' })}`;
+}
+
+// If someone lands on ANY page from an invite link (?ref=CODE), remember the
+// code so it is still filled in when they get round to signing up.
+(function rememberInviteCode() {
+  try {
+    const ref = new URLSearchParams(window.location.search).get('ref');
+    if (ref && /^[A-Za-z0-9]{4,12}$/.test(ref)) {
+      localStorage.setItem('vck_ref', JSON.stringify({ code: ref.toUpperCase(), at: Date.now() }));
+    }
+  } catch (e) { /* storage blocked: the code in the URL still works on the signup page */ }
+})();
+
+function savedInviteCode() {
+  try {
+    const v = JSON.parse(localStorage.getItem('vck_ref') || 'null');
+    if (v && Date.now() - v.at < 30 * 24 * 3600 * 1000) return v.code;
+  } catch (e) { /* ignore */ }
+  return null;
+}

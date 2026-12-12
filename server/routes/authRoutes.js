@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const {
-  signup, login, logout, getMe, forgotPassword, resetPassword,
+  signup, login, logout, getMe, forgotPassword, resetPassword, getReferralInfo,
   updateProfile, changePassword,
   getAddresses, addAddress, updateAddress, deleteAddress,
 } = require('../controllers/authController');
@@ -9,6 +9,7 @@ const { protect } = require('../middleware/auth');
 
 router.post('/signup', signup);
 router.post('/login', login);
+router.get('/referral/:code', getReferralInfo);
 router.post('/forgot-password', forgotPassword);
 router.post('/reset-password', resetPassword);
 router.post('/logout', logout);

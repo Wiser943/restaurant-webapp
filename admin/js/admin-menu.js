@@ -13,7 +13,7 @@ async function loadMenu() {
 }
 
 async function fetchAndRender() {
-  const data = await api.get('/menu');
+  const data = await api.get('/menu?includeComingSoon=true');
   items = data.items;
   renderList();
 }
@@ -25,18 +25,24 @@ function renderList() {
     return;
   }
 
-  list.innerHTML = items.map((item) => `
+  // Announced-but-not-launched dishes first, so they are easy to find.
+  const ordered = [...items].sort((a, b) => Number(Boolean(b.comingSoon)) - Number(Boolean(a.comingSoon)));
+
+  list.innerHTML = ordered.map((item) => `
     <div class="card" style="padding:14px 16px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
       <div>
-        <p style="margin:0 0 4px; font-weight:600;">${item.name} <span class="helper-text">(${item.category})</span> ${item.isSpecial ? `<span style="color:var(--orange-soft); font-size:12px;"><i class="fa-solid fa-star"></i> Special</span>` : ''}</p>
-        <p style="margin:0; font-family:var(--font-mono); color:var(--orange-soft);">${currency(item.currentPrice)}</p>
+        <p style="margin:0 0 4px; font-weight:600;">${item.name} <span class="helper-text">(${item.category})</span> ${item.comingSoon ? `<span class="badge badge-pending"><i class="fa-regular fa-clock"></i> Coming soon${item.expectedDate ? ` · ${new Date(item.expectedDate).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' })}` : ''}</span>` : ''} ${item.isSpecial ? `<span style="color:var(--orange-soft); font-size:12px;"><i class="fa-solid fa-star"></i> Special</span>` : ''}</p>
+        <p style="margin:0; font-family:var(--font-mono); color:var(--orange-soft);">${item.currentPrice > 0 ? currency(item.currentPrice) : '<span class="helper-text">No price yet</span>'}</p>
+        ${item.comingSoon && item.teaser ? `<p class="helper-text" style="margin:4px 0 0;">“${item.teaser}”</p>` : ''}
         ${item.extras?.length ? `<p class="helper-text" style="margin:4px 0 0;"><i class="fa-solid fa-plus"></i> ${item.extras.map((e) => `${e.name} (${currency(e.price)})`).join(', ')}</p>` : ''}
       </div>
       <div style="display:flex; gap:8px; align-items:center;">
-        <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--ink-muted);">
+        ${item.comingSoon
+          ? `<button class="btn btn-primary btn-sm launch-btn" data-id="${item._id}"><i class="fa-solid fa-rocket"></i> Launch now</button>`
+          : `<label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--ink-muted);">
           <input type="checkbox" class="avail-toggle" data-id="${item._id}" ${item.isAvailable ? 'checked' : ''} />
           Ready to order
-        </label>
+        </label>`}
         <button class="btn btn-ghost btn-sm edit-btn" data-id="${item._id}"><i class="fa-solid fa-pen"></i> Edit</button>
         <button class="btn btn-danger btn-sm delete-btn" data-id="${item._id}"><i class="fa-solid fa-trash"></i> Delete</button>
       </div>
@@ -46,6 +52,27 @@ function renderList() {
   list.querySelectorAll('.avail-toggle').forEach((box) => {
     box.addEventListener('change', async () => {
       await api.patch(`/menu/${box.dataset.id}/availability`, { isAvailable: box.checked });
+    });
+  });
+  list.querySelectorAll('.launch-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const item = items.find((i) => i._id === btn.dataset.id);
+      if (!(item.currentPrice > 0)) {
+        UI.toast('Add a price first: tap Edit, then fill in Price.', { type: 'danger' });
+        return;
+      }
+      const ok = await UI.confirm(`${item.name} will move onto the menu and customers can order it straight away.`, { title: 'Launch this dish?', confirmText: 'Launch' });
+      if (!ok) return;
+      const notify = await UI.confirm('Send a notification to customers who have promotions turned on?', { title: 'Tell customers?', confirmText: 'Yes, notify them', cancelText: 'No, just launch' });
+      btn.disabled = true;
+      try {
+        await api.patch(`/menu/${item._id}/launch`, { notify });
+        UI.toast(`${item.name} is now on the menu`, { type: 'success' });
+        fetchAndRender();
+      } catch (err) {
+        UI.toast(err.message, { type: 'danger' });
+        btn.disabled = false;
+      }
     });
   });
   list.querySelectorAll('.edit-btn').forEach((btn) => {
@@ -104,11 +131,19 @@ function openForm(item) {
         <label>Description</label>
         <textarea id="f-desc" rows="4" placeholder="Leave a blank line between paragraphs so it reads well on the item page — it won't all run together as one block of text.">${item?.description || ''}</textarea>
       </div>
-      <div class="field"><label>Price (₦)</label><input id="f-price" type="number" value="${item?.currentPrice || ''}" /></div>
+      <div class="field"><label>Price (₦) <span class="helper-text" id="price-hint"></span></label><input id="f-price" type="number" value="${item?.currentPrice || ''}" /></div>
       <div class="field">
         <label>Image URLs (optional — separate with a comma or a new line. First one is the main photo, shown in a swipeable gallery if there's more than one.)</label>
         <textarea id="f-images" rows="2" placeholder="https://img1.jpg, https://img2.jpg">${(item?.images || []).join('\n')}</textarea>
         <div id="images-preview" style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;"></div>
+      </div>
+      <div class="soon-box">
+        <label><input type="checkbox" id="f-soon" ${item?.comingSoon ? 'checked' : ''} /> <i class="fa-regular fa-clock" style="color:var(--orange-soft);"></i> <strong>Coming soon</strong> — show it to customers as an upcoming dish (they can't order it yet)</label>
+        <div id="soon-fields" style="display:${item?.comingSoon ? 'block' : 'none'}; margin-top:12px;">
+          <div class="field"><label>Teaser line (optional)</label><input id="f-teaser" maxlength="120" value="${(item?.teaser || '').replace(/"/g, '&quot;')}" placeholder="e.g. Smoky, slow-cooked, arriving this weekend" /></div>
+          <div class="field"><label>Expected date (optional)</label><input id="f-expected" type="date" value="${item?.expectedDate ? new Date(item.expectedDate).toISOString().slice(0, 10) : ''}" /></div>
+          <p class="helper-text" style="margin:0;">When it's ready, tap <strong>Launch now</strong> on the item to put it on the menu.</p>
+        </div>
       </div>
       <div class="field">
         <label><input type="checkbox" id="f-always" ${item?.isAlwaysOnMenu !== false ? 'checked' : ''} /> Always on the menu</label>
@@ -131,6 +166,13 @@ function openForm(item) {
 
   renderExtrasEditor();
   renderImagesPreview();
+  const syncSoon = () => {
+    const on = document.getElementById('f-soon').checked;
+    document.getElementById('soon-fields').style.display = on ? 'block' : 'none';
+    document.getElementById('price-hint').textContent = on ? '(optional until you launch it)' : '';
+  };
+  document.getElementById('f-soon').addEventListener('change', syncSoon);
+  syncSoon();
   document.getElementById('f-images').addEventListener('input', renderImagesPreview);
   document.getElementById('cancel-btn').addEventListener('click', () => { wrap.innerHTML = ''; });
   document.getElementById('save-btn').addEventListener('click', saveItem);
@@ -171,6 +213,9 @@ async function saveItem() {
     images: parseImagesField(),
     isAlwaysOnMenu: document.getElementById('f-always').checked,
     isSpecial: document.getElementById('f-special').checked,
+    comingSoon: document.getElementById('f-soon').checked,
+    teaser: document.getElementById('f-teaser').value.trim(),
+    expectedDate: document.getElementById('f-expected').value || null,
     extras: cleanExtras,
   };
 
@@ -178,7 +223,7 @@ async function saveItem() {
     if (editingId) {
       await api.put(`/menu/${editingId}`, payload);
     } else {
-      payload.isAvailable = true;
+      payload.isAvailable = !payload.comingSoon;
       await api.post('/menu', payload);
     }
     document.getElementById('item-form-wrap').innerHTML = '';

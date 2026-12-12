@@ -36,10 +36,11 @@
   }
 
   async function build() {
-    const [site, popularRes, ordersRes] = await Promise.all([
+    const [site, popularRes, ordersRes, soonRes] = await Promise.all([
       getSiteStatus(),
       api.get('/menu/popular').catch(() => null),
       api.get('/orders').catch(() => null), // 401 for guests: just no "order again"
+      api.get('/menu/coming-soon').catch(() => null),
     ]);
 
     let html = '';
@@ -94,8 +95,44 @@
     const popular = (popularRes && popularRes.items) || [];
     html += `<div class="container">${miniRow('Popular now', popular, 'fa-solid fa-fire')}</div>`;
 
+    // Coming-soon dishes get their own container so they can refresh by themselves.
+    html += '<div class="container" id="soon-wrap"></div>';
+
     mount.innerHTML = html;
+    renderSoon(soonRes && soonRes.items);
+  }
+
+  function soonCard(i) {
+    return `
+      <a class="h-card soon-card" href="item.html?id=${i._id}">
+        <span class="h-card-img">${thumb(i)}<span class="soon-ribbon"><i class="fa-regular fa-clock"></i> Soon</span></span>
+        <span class="h-card-name">${esc(i.name)}</span>
+        <span class="soon-when">${esc(expectedLabel(i.expectedDate))}</span>
+        ${i.teaser ? `<span class="soon-teaser">${esc(i.teaser)}</span>` : ''}
+      </a>`;
+  }
+
+  function renderSoon(items) {
+    const wrap = document.getElementById('soon-wrap');
+    if (!wrap) return;
+    wrap.innerHTML = items && items.length ? `
+      <section class="h-section">
+        <div class="section-row" style="padding-left:0;"><h2 class="display"><i class="fa-solid fa-hourglass-half" style="color:var(--orange); font-size:0.8em;"></i> Coming soon</h2></div>
+        <div class="h-row">${items.map(soonCard).join('')}</div>
+      </section>` : '';
+  }
+
+  async function refreshSoon() {
+    const res = await api.get('/menu/coming-soon').catch(() => null);
+    if (res) renderSoon(res.items);
   }
 
   build().catch(() => { /* extras are optional */ });
+
+  // Keep the row fresh when the admin adds or launches a dish.
+  let soonTimer = null;
+  const soonSoon = () => { clearTimeout(soonTimer); soonTimer = setTimeout(refreshSoon, 400); };
+  const sock = getSocket();
+  ['menu:created', 'menu:updated', 'menu:deleted'].forEach((ev) => sock.on(ev, soonSoon));
+  pollWhileVisible(refreshSoon, 60000);
 })();

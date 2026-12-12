@@ -75,6 +75,12 @@ function render() {
           <span class="profile-row-trailing">${profileAddresses.length} saved</span>
           <i class="fa-solid fa-chevron-right profile-row-chevron"></i>
         </div>
+        <a class="profile-row" href="invite.html">
+          <span class="profile-row-icon"><i class="fa-solid fa-user-plus"></i></span>
+          <span class="profile-row-label">Invite friends</span>
+          <span class="profile-row-trailing">QR code</span>
+          <i class="fa-solid fa-chevron-right profile-row-chevron"></i>
+        </a>
         <a class="profile-row" href="rewards.html">
           <span class="profile-row-icon"><i class="fa-solid fa-gift"></i></span>
           <span class="profile-row-label">Rewards &amp; invites</span>

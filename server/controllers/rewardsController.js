@@ -10,16 +10,27 @@ exports.getRewards = async (req, res, next) => {
   try {
     const user = await User.findById(req.user._id);
     const code = await ensureReferralCode(user);
-    const [settings, rewards, invited] = await Promise.all([
+    const [settings, rewards, invitedUsers] = await Promise.all([
       getSettings(),
       Reward.find({ user: user._id }).sort({ createdAt: -1 }).limit(30),
-      User.countDocuments({ referredBy: user._id }),
+      User.find({ referredBy: user._id }).select('name createdAt referralRewardPaid').sort({ createdAt: -1 }).limit(100),
     ]);
+    // Friends are shown as "Tobi O." plus a status, nothing more.
+    const friends = invitedUsers.map((f) => {
+      const parts = f.name.trim().split(/\s+/);
+      return {
+        name: parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.` : parts[0],
+        joinedAt: f.createdAt,
+        rewarded: Boolean(f.referralRewardPaid),
+      };
+    });
     const r = settings.rewards || {};
     res.json({
       points: user.loyaltyPoints || 0,
       referralCode: code,
-      invited,
+      invited: friends.length,
+      rewardedCount: friends.filter((f) => f.rewarded).length,
+      friends,
       rules: {
         pointsPerHundredNaira: r.pointsPerHundredNaira,
         pointValueNaira: r.pointValueNaira,

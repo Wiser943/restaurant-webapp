@@ -12,7 +12,7 @@
       } catch (e) { /* ignore */ }
     })();
   </script>
-  <title>Rewards — VC Kitchen</title>
+  <title>Invite friends — VC Kitchen</title>
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#16120e" />
   <link rel="stylesheet" href="css/style.css" />
@@ -25,12 +25,8 @@
   <div id="topbar"></div>
 
   <div class="container" data-w="read" style="max-width: 520px;">
-    <button class="profile-icon-btn" onclick="history.length > 1 ? history.back() : (location.href = 'account.html')" aria-label="Go back" style="margin-top:12px;"><i class="fa-solid fa-chevron-left"></i></button>
-    <div class="page-head">
-      <h1 class="display">Rewards</h1>
-      <p>Earn points when your food is delivered, and invite friends to earn promo codes together.</p>
-    </div>
-    <div id="rewards-content" aria-live="polite"><p class="helper-text">Loading…</p></div>
+    <button class="profile-icon-btn" onclick="history.length > 1 ? history.back() : (location.href = 'rewards.html')" aria-label="Go back" style="margin-top:12px;"><i class="fa-solid fa-chevron-left"></i></button>
+    <div id="invite-content" aria-live="polite"><p class="helper-text" style="margin-top:20px;">Loading…</p></div>
   </div>
 
   <div id="tabbar"></div>
@@ -39,6 +35,8 @@
   <script src="js/guest-cart.js"></script>
   <script src="js/push.js"></script>
   <script src="js/nav.js"></script>
-  <script src="js/rewards-page.js"></script>
+  <script src="js/vendor/qrcode.js"></script>
+  <script src="js/qr.js"></script>
+  <script src="js/invite-page.js"></script>
 </body>
 </html>

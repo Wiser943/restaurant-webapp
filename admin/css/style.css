@@ -1918,3 +1918,10 @@ img {
 
   body { padding-left: 230px; }
 }
+
+/* Coming-soon block in the menu item form */
+.soon-box {
+  margin: 4px 0 16px; padding: 12px 14px; border-radius: var(--radius-sm);
+  border: 1px dashed var(--glass-border-strong); background: var(--glass);
+}
+.soon-box > label { display: block; font-size: 14px; line-height: 1.45; cursor: pointer; }

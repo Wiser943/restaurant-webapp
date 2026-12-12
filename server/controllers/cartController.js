@@ -42,7 +42,7 @@ exports.addToCart = async (req, res, next) => {
     const menuItem = await MenuItem.findById(menuItemId);
 
     if (!menuItem) return res.status(404).json({ message: 'Menu item not found.' });
-    if (!menuItem.isAvailable) {
+    if (!menuItem.isAvailable || menuItem.comingSoon) {
       return res.status(400).json({ message: 'This item is not currently available.' });
     }
 

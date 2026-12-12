@@ -44,6 +44,7 @@
         <label for="password">Password</label>
         <input type="password" id="password" required minlength="6" placeholder="At least 6 characters" />
       </div>
+      <div id="invite-banner" class="notice" style="display:none; margin-bottom:14px;"></div>
       <div class="field">
         <label for="referral">Invite code (optional)</label>
         <input type="text" id="referral" maxlength="12" autocapitalize="characters" placeholder="From a friend? Enter it here" style="text-transform:uppercase;" />
@@ -59,11 +60,31 @@
 
   <script src="js/api.js"></script>
   <script>
-    // Invite links look like signup.html?ref=ABC123
-    (function () {
-      var ref = new URLSearchParams(window.location.search).get('ref');
-      if (ref) window.addEventListener('DOMContentLoaded', function () { document.getElementById('referral').value = ref.toUpperCase(); });
-    })();
+    // Invite links look like signup.html?ref=ABC123 (the QR code opens the same link).
+    window.addEventListener('DOMContentLoaded', function () {
+      var input = document.getElementById('referral');
+      var banner = document.getElementById('invite-banner');
+      var param = new URLSearchParams(window.location.search).get('ref');
+      var start = (param || savedInviteCode() || '').toUpperCase();
+      if (start) input.value = start;
+
+      var timer = null;
+      function check() {
+        var code = input.value.trim().toUpperCase();
+        banner.style.display = 'none';
+        if (code.length < 4) return;
+        api.get('/auth/referral/' + encodeURIComponent(code)).then(function (r) {
+          if (input.value.trim().toUpperCase() !== code) return; // typed on since
+          banner.className = 'notice ' + (r.valid ? 'notice-busy' : 'notice-closed');
+          banner.innerHTML = r.valid
+            ? '<i class="fa-solid fa-gift"></i><div><strong>' + r.referrerFirstName.replace(/</g, '&lt;') + ' invited you</strong><span>After your first order is delivered (at least ' + currency(r.minOrder) + '), you both get ' + currency(r.rewardNaira) + ' off.</span></div>'
+            : '<i class="fa-solid fa-circle-question"></i><div><strong>We don\'t recognise that code</strong><span>Check it with your friend. You can still sign up without it.</span></div>';
+          banner.style.display = 'flex';
+        }).catch(function () { /* the banner is a bonus */ });
+      }
+      input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(check, 450); });
+      check();
+    });
   </script>
   <script src="js/guest-cart.js"></script>
   <script>
@@ -88,6 +109,7 @@
           password: document.getElementById('password').value,
           referralCode: document.getElementById('referral').value.trim() || undefined,
         });
+        try { localStorage.removeItem('vck_ref'); } catch (e) { /* ignore */ }
         await GuestCart.mergeIntoAccount();
         window.location.href = next;
       } catch (err) {
