@@ -18,6 +18,7 @@ const GuestCart = {
 
   _save(items) {
     try { localStorage.setItem(GUEST_CART_KEY, JSON.stringify(items)); } catch (e) { /* ignore */ }
+    window.dispatchEvent(new CustomEvent('cart:changed'));
   },
 
   // item: the full menu item object (from item.js's `item`, or a home.js

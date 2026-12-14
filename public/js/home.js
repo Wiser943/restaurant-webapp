@@ -71,7 +71,8 @@ function renderCategories() {
   row.innerHTML = cats.map((c) => `
     <button class="cat-pill ${activeCategory === c ? 'active' : ''}" data-cat="${c}">
       <span class="cat-icon">${c === 'All' ? `<i class="fa-solid ${CATEGORY_ICONS.all}"></i>` : iconFor(c)}</span>
-      <span>${c}</span>
+      <span class="cat-name">${c}</span>
+      <span class="cat-count">${c === 'All' ? allItems.length : allItems.filter((i) => i.category === c).length} items</span>
     </button>
   `).join('');
   row.querySelectorAll('.cat-pill').forEach((btn) => {
@@ -136,10 +137,12 @@ function renderGrid() {
       addBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
         if (!currentUser) { window.location.href = 'login.html?next=index.html'; return; }
-        addBtn.textContent = '…';
+        const original = addBtn.innerHTML;
+        addBtn.innerHTML = '<span class="add-plus">…</span><span class="add-label">Adding…</span>';
         addBtn.disabled = true;
-        try { await api.post('/cart', { menuItemId: id, quantity: 1 }); addBtn.innerHTML = '<i class="fa-solid fa-check"></i>'; }
-        finally { setTimeout(() => { addBtn.textContent = '+'; addBtn.disabled = false; renderNav(); }, 1000); }
+        try { await api.post('/cart', { menuItemId: id, quantity: 1 }); addBtn.innerHTML = '<span class="add-plus"><i class="fa-solid fa-check"></i></span><span class="add-label">Added</span>'; }
+        catch (err) { addBtn.innerHTML = original; UI.toast(err.message, { type: 'danger' }); }
+        finally { setTimeout(() => { addBtn.innerHTML = original; addBtn.disabled = false; renderNav(); }, 1000); }
       });
     }
   });
@@ -169,7 +172,7 @@ function renderCard(item) {
             <span class="price">${currency(item.currentPrice)}</span>
             ${priceIncreased ? `<span class="price-old">${currency(item.previousPrice)}</span>` : ''}
           </div>
-          <button class="add-btn" ${!item.isAvailable ? 'disabled' : ''} aria-label="Add to cart">+</button>
+          <button class="add-btn" ${!item.isAvailable ? 'disabled' : ''} aria-label="Add to cart"><span class="add-plus">+</span><span class="add-label">Add to cart</span></button>
         </div>
       </div>
     </div>

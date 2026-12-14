@@ -40,3 +40,16 @@ function getSocket() {
   }
   return { on() {}, emit() {}, off() {} };
 }
+
+// Runs fn every `ms` while the tab is visible (live sockets don't work on
+// every host, so lists use this as a safety net), and again when you return.
+function pollWhileVisible(fn, ms) {
+  let timer = null;
+  const tick = async () => {
+    if (!document.hidden) { try { await fn(); } catch (e) { /* try again next time */ } }
+    timer = setTimeout(tick, ms);
+  };
+  timer = setTimeout(tick, ms);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) fn().catch(() => {}); });
+  return () => clearTimeout(timer);
+}

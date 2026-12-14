@@ -1,17 +1,26 @@
-// Logic for the customer-facing support chat page (support.html)
+// Customer support chat (support.html).
+// The conversation itself is the shared ChatUI; this file only wires it to the
+// customer's endpoints and adds the header, the order strip and quick issues.
 
 let currentUser = null;
-let messages = [];
-let attachedOrderNumber = new URLSearchParams(window.location.search).get('order') || null;
-let attachedOrder = null;
-let activeQuickIssue = null;
+let chat = null;
+let attachedOrder = null; // full order object, for the status strip
 
 const QUICK_ISSUES = [
-  { key: 'order', icon: 'fa-bag-shopping', label: 'Order issue', template: 'My order is taking longer than expected.' },
-  { key: 'payment', icon: 'fa-credit-card', label: 'Payment', template: 'I have a question about my payment.' },
-  { key: 'refund', icon: 'fa-sack-dollar', label: 'Refund', template: 'I would like to request a refund.' },
-  { key: 'delivery', icon: 'fa-motorcycle', label: 'Delivery', template: 'I have a question about my delivery.' },
+  { icon: 'fa-bag-shopping', label: 'Order issue', text: 'My order is taking longer than expected.' },
+  { icon: 'fa-credit-card', label: 'Payment', text: 'I have a question about my payment.' },
+  { icon: 'fa-sack-dollar', label: 'Refund', text: 'I would like to request a refund.' },
+  { icon: 'fa-motorcycle', label: 'Delivery', text: 'I have a question about my delivery.' },
 ];
+
+const ORDER_STATUS_MAP = {
+  pending: { label: 'Awaiting review', cls: 'badge-pending' },
+  awaiting_payment: { label: 'Awaiting payment', cls: 'badge-pending' },
+  preparing: { label: 'Preparing', cls: 'badge-pending' },
+  out_for_delivery: { label: 'Out for delivery', cls: 'badge-approved' },
+  completed: { label: 'Delivered', cls: 'badge-approved' },
+  cancelled: { label: 'Cancelled', cls: 'badge-rejected' },
+};
 
 async function loadSupport() {
   try {
@@ -22,222 +31,86 @@ async function loadSupport() {
     return;
   }
 
-  renderHeader();
-  renderQuickIssues();
-  await loadAttachedOrder();
-  loadContactInfo();
-  await loadMessages();
-
-  document.getElementById('chat-send').addEventListener('click', sendMessage);
-  const chatInput = document.getElementById('chat-input');
-  chatInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      sendMessage();
-    }
+  const root = document.getElementById('chat-root');
+  chat = ChatUI.create(root, {
+    me: 'customer',
+    placeholder: 'Type a message',
+    emptyText: 'No messages yet. Say hello, or pick a quick issue below and we will take a look.',
+    quick: QUICK_ISSUES,
+    orderAttach: true,
+    fetchThread: (after) => api.get(`/support${after ? `?after=${encodeURIComponent(after)}` : ''}`),
+    send: ({ message, orderNumber }) => api.post('/support', { message, orderNumber }),
   });
-  chatInput.addEventListener('input', () => autoGrow(chatInput));
+  ChatUI.fit(root, 0);
+  renderHeader();
 
-  // Live updates: admin replies appear instantly without refreshing.
+  // Opened from an order page ("Have an issue?"): refer to that order.
+  const orderParam = new URLSearchParams(window.location.search).get('order');
+  if (orderParam) {
+    chat.setAttachedOrder(orderParam);
+    loadOrderStrip(orderParam);
+  }
+
+  chat.load();
+
   const socket = getSocket();
   socket.emit('join:user', currentUser._id);
   socket.on('support:message', (msg) => {
-    if (msg.user === currentUser._id || msg.user?._id === currentUser._id) {
-      messages.push(msg);
-      renderMessages();
-      if (msg.sender === 'admin' || msg.sender === 'supplier') Sound.ping();
-    }
-  });
-  socket.on('order:statusChanged', (updated) => {
-    if (attachedOrder && updated._id === attachedOrder._id) {
-      attachedOrder = updated;
-      renderOrderStatusCard();
-    }
+    const owner = typeof msg.user === 'string' ? msg.user : msg.user?._id;
+    if (owner === currentUser._id) chat.receive(msg);
   });
 }
 
 function renderHeader() {
-  document.getElementById('support-header').innerHTML = `
-    <div class="card support-header-card">
-      <div class="support-header-avatar"><i class="fa-solid fa-headset"></i></div>
-      <div class="support-header-info">
-        <p class="support-header-title">Support Center</p>
-        <div class="support-status"><span class="support-status-dot"></span> Online</div>
-      </div>
-    </div>`;
-}
-
-const ORDER_STATUS_MAP = {
-  pending: { label: 'Awaiting review', cls: 'badge-pending', icon: 'fa-clock' },
-  awaiting_payment: { label: 'Awaiting payment', cls: 'badge-pending', icon: 'fa-circle-check' },
-  preparing: { label: 'Preparing', cls: 'badge-pending', icon: 'fa-fire-burner' },
-  out_for_delivery: { label: 'Out for delivery', cls: 'badge-approved', icon: 'fa-motorcycle' },
-  completed: { label: 'Delivered', cls: 'badge-approved', icon: 'fa-circle-check' },
-  cancelled: { label: 'Cancelled', cls: 'badge-rejected', icon: 'fa-circle-xmark' },
-};
-
-async function loadAttachedOrder() {
-  if (!attachedOrderNumber) { attachedOrder = null; renderOrderStatusCard(); return; }
-  try {
-    const data = await api.get(`/orders/lookup/${attachedOrderNumber}`);
-    attachedOrder = data.order;
-  } catch (e) {
-    attachedOrder = null;
-  }
-  renderOrderStatusCard();
-}
-
-function renderOrderStatusCard() {
-  const wrap = document.getElementById('order-status-wrap');
-  if (!attachedOrder) { wrap.innerHTML = ''; return; }
-
-  const status = ORDER_STATUS_MAP[attachedOrder.orderStatus] || ORDER_STATUS_MAP.pending;
-  const firstItem = attachedOrder.items?.[0];
-  const itemsLabel = attachedOrder.items?.length > 1
-    ? `${firstItem?.name} + ${attachedOrder.items.length - 1} more`
-    : (firstItem?.name || 'Order');
-
-  wrap.innerHTML = `
-    <div class="card order-status-card">
-      <div class="order-status-thumb"><i class="fa-solid fa-receipt"></i></div>
-      <div class="order-status-info">
-        <p class="order-status-title">Order #${attachedOrder.orderNumber} · ${itemsLabel}</p>
-        <p class="order-status-sub">${new Date(attachedOrder.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })} · ${currency(attachedOrder.totalAmount)}</p>
-      </div>
-      <span class="badge ${status.cls} order-status-badge"><i class="fa-solid ${status.icon}"></i> ${status.label}</span>
-      <button id="clear-order-chip" class="btn btn-ghost btn-icon" aria-label="Remove" style="margin-left:4px;"><i class="fa-solid fa-xmark"></i></button>
-    </div>`;
-
-  document.getElementById('clear-order-chip').addEventListener('click', () => {
-    attachedOrderNumber = null;
-    attachedOrder = null;
-    renderOrderStatusCard();
+  const head = chat.slot('head');
+  head.innerHTML = `
+    <button type="button" class="cx-icon-btn" id="cx-back" aria-label="Back"><i class="fa-solid fa-chevron-left"></i></button>
+    <span class="cx-avatar"><i class="fa-solid fa-headset"></i></span>
+    <div class="cx-head-text">
+      <p class="cx-head-title">VC Kitchen Support</p>
+      <p class="cx-head-sub">Ask us anything about your order</p>
+    </div>
+    <button type="button" class="cx-icon-btn" id="cx-info" aria-label="Contact details"><i class="fa-solid fa-circle-info"></i></button>`;
+  document.getElementById('cx-back').addEventListener('click', () => {
+    if (history.length > 1) history.back(); else window.location.href = 'index.html';
   });
+  document.getElementById('cx-info').addEventListener('click', showContactSheet);
 }
 
-function renderQuickIssues() {
-  const wrap = document.getElementById('quick-issues-wrap');
-  wrap.innerHTML = `
-    <div class="quick-issues">
-      <p class="quick-issues-label">Quick issues</p>
-      <div class="quick-issue-grid">
-        ${QUICK_ISSUES.map((q) => `
-          <button type="button" class="quick-issue-chip ${activeQuickIssue === q.key ? 'active' : ''}" data-key="${q.key}">
-            <i class="fa-solid ${q.icon}"></i>
-            <span>${q.label}</span>
-          </button>`).join('')}
-      </div>
-    </div>`;
-
-  wrap.querySelectorAll('.quick-issue-chip').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      const q = QUICK_ISSUES.find((x) => x.key === chip.dataset.key);
-      activeQuickIssue = activeQuickIssue === q.key ? null : q.key;
-      renderQuickIssues();
-      const input = document.getElementById('chat-input');
-      if (activeQuickIssue) {
-        input.value = q.template;
-        input.focus();
-      }
-    });
-  });
+async function showContactSheet() {
+  let c = null;
+  try { c = (await api.get('/contact-info')).contactInfo; } catch (e) { /* not set up */ }
+  const rows = [];
+  if (c?.phone) rows.push(`<a class="cx-sheet-row" href="tel:${c.phone.replace(/[^\d+]/g, '')}"><i class="fa-solid fa-phone"></i><span>${ChatUI.esc(c.phone)}<small>Call us</small></span></a>`);
+  if (c?.whatsapp) rows.push(`<a class="cx-sheet-row" href="https://wa.me/${c.whatsapp.replace(/\D/g, '')}" target="_blank" rel="noopener"><i class="fa-brands fa-whatsapp"></i><span>${ChatUI.esc(c.whatsapp)}<small>WhatsApp</small></span></a>`);
+  if (c?.email) rows.push(`<a class="cx-sheet-row" href="mailto:${ChatUI.esc(c.email)}"><i class="fa-solid fa-envelope"></i><span>${ChatUI.esc(c.email)}<small>Email</small></span></a>`);
+  if (c?.hours) rows.push(`<div class="cx-sheet-row"><i class="fa-solid fa-clock"></i><span>${ChatUI.esc(c.hours)}<small>Opening hours</small></span></div>`);
+  if (c?.address) rows.push(`<div class="cx-sheet-row"><i class="fa-solid fa-location-dot"></i><span>${ChatUI.esc(c.address)}<small>Kitchen</small></span></div>`);
+  UI.alert(rows.length ? rows.join('') : 'Chat with us here and we will get back to you.', { title: 'Prefer to reach us directly?' });
 }
 
-async function loadContactInfo() {
-  const card = document.getElementById('contact-card');
-  try {
-    const data = await api.get('/contact-info');
-    const c = data.contactInfo;
-    card.innerHTML = `
-      <div class="card contact-card">
-        <p class="eyebrow" style="margin-bottom:4px;">Prefer to reach us directly?</p>
-        ${c.phone ? `<div class="contact-row"><span><i class="fa-solid fa-phone"></i> Phone</span><span>${c.phone}</span></div>` : ''}
-        ${c.whatsapp ? `<div class="contact-row"><span><i class="fa-brands fa-whatsapp"></i> WhatsApp</span><span>${c.whatsapp}</span></div>` : ''}
-        ${c.email ? `<div class="contact-row"><span><i class="fa-solid fa-envelope"></i> Email</span><span>${c.email}</span></div>` : ''}
-        ${c.hours ? `<div class="contact-row"><span><i class="fa-solid fa-clock"></i> Hours</span><span>${c.hours}</span></div>` : ''}
-        ${c.address ? `<div class="contact-row"><span><i class="fa-solid fa-location-dot"></i> Address</span><span>${c.address}</span></div>` : ''}
+// Small live status strip for the order this chat is about.
+async function loadOrderStrip(orderNumber) {
+  const banner = chat.slot('banner');
+  const draw = () => {
+    if (!attachedOrder) { banner.innerHTML = ''; return; }
+    const st = ORDER_STATUS_MAP[attachedOrder.orderStatus] || ORDER_STATUS_MAP.pending;
+    const first = attachedOrder.items?.[0];
+    const label = attachedOrder.items?.length > 1 ? `${first?.name} + ${attachedOrder.items.length - 1} more` : (first?.name || 'Order');
+    banner.innerHTML = `
+      <div class="cx-order-mini">
+        <i class="fa-solid fa-receipt" style="color:var(--orange);"></i>
+        <strong>#${ChatUI.esc(attachedOrder.orderNumber)}</strong>
+        <span class="grow">${ChatUI.esc(label)} · ${currency(attachedOrder.totalAmount)}</span>
+        <span class="badge ${st.cls}">${st.label}</span>
       </div>`;
-  } catch (e) {
-    card.innerHTML = ''; // not set up yet - fine, chat still works
-  }
-}
-
-async function loadMessages() {
-  try {
-    const data = await api.get('/support');
-    messages = data.messages;
-  } catch (e) {
-    messages = [];
-  }
-  renderMessages();
-}
-
-function renderMessages() {
-  const scroll = document.getElementById('chat-scroll');
-
-  if (!messages.length) {
-    scroll.innerHTML = `
-      <div class="empty-state" style="padding:30px 20px;">
-        <p class="helper-text">No messages yet. Say hello, or pick a quick issue above and we'll take a look.</p>
-      </div>`;
-    return;
-  }
-
-  scroll.innerHTML = messages.map((m) => {
-    const mine = m.sender === 'customer';
-    const time = new Date(m.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-    const senderLabel = mine ? 'You' : (m.sender === 'supplier' ? `${m.senderName} · Rider` : m.senderName);
-    return `
-      <div class="chat-bubble-row ${mine ? 'mine' : ''}">
-        <div class="chat-bubble">
-          ${m.orderNumber ? `<span class="chat-order-tag"><i class="fa-solid fa-receipt"></i> Order #${m.orderNumber}</span><br/>` : ''}
-          ${escapeHtml(m.message)}
-          <span class="chat-meta">${senderLabel} · ${time}</span>
-        </div>
-      </div>`;
-  }).join('');
-
-  scroll.scrollTop = scroll.scrollHeight;
-}
-
-function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
-}
-
-function autoGrow(textarea) {
-  textarea.style.height = 'auto';
-  textarea.style.height = `${textarea.scrollHeight}px`;
-}
-
-async function sendMessage() {
-  const input = document.getElementById('chat-input');
-  const errorEl = document.getElementById('chat-error');
-  const text = input.value.trim();
-  if (!text) return;
-
-  errorEl.style.display = 'none';
-  input.disabled = true;
-
-  try {
-    const data = await api.post('/support', {
-      message: text,
-      orderNumber: attachedOrderNumber || undefined,
-    });
-    messages.push(data.message);
-    input.value = '';
-    input.style.height = 'auto';
-    activeQuickIssue = null;
-    renderQuickIssues();
-    renderMessages();
-  } catch (err) {
-    errorEl.textContent = err.message;
-    errorEl.style.display = 'block';
-  } finally {
-    input.disabled = false;
-    input.focus();
-  }
+  };
+  const fetchOrder = async () => {
+    try { attachedOrder = (await api.get(`/orders/lookup/${encodeURIComponent(orderNumber)}`)).order; } catch (e) { attachedOrder = null; }
+    draw();
+  };
+  await fetchOrder();
+  pollWhileVisible(fetchOrder, 20000);
 }
 
 loadSupport();

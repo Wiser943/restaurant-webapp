@@ -28,10 +28,19 @@ async function saveSection(payload, flashId, errorId) {
     switchState = data;
     savedFlash(flashId);
     renderStatusPill();
+    refreshBadges();
   } catch (e) {
     err.textContent = e.message;
     err.style.display = 'block';
   }
+}
+
+function refreshBadges() {
+  if (!switchState || typeof Accordion === 'undefined') return;
+  const s = switchState.settings;
+  Accordion.badge('Automatic payment check', s.autoVerify.enabled ? 'On' : 'Off', s.autoVerify.enabled ? 'good' : '');
+  Accordion.badge('Kitchen status', switchState.status.open ? 'Open' : 'Closed', switchState.status.open ? 'good' : 'warn');
+  Accordion.badge('Meal of the day', s.mealOfTheDay.menuItem ? 'Set' : '', 'good');
 }
 
 function renderStatusPill() {
@@ -63,9 +72,11 @@ async function loadSwitches() {
       <div class="hours-row" data-day="${i}">
         <span class="hours-day">${DAY_NAMES[i]}</span>
         <label class="hours-closed"><input type="checkbox" class="h-closed" ${d.closed ? 'checked' : ''} style="width:auto;" /> Closed</label>
-        <input type="time" class="h-open" value="${d.open}" ${d.closed ? 'disabled' : ''} />
-        <span>to</span>
-        <input type="time" class="h-close" value="${d.close}" ${d.closed ? 'disabled' : ''} />
+        <div class="hours-times">
+          <input type="time" class="h-open" value="${d.open}" ${d.closed ? 'disabled' : ''} />
+          <span>to</span>
+          <input type="time" class="h-close" value="${d.close}" ${d.closed ? 'disabled' : ''} />
+        </div>
       </div>`;
   }).join('');
 
@@ -73,9 +84,15 @@ async function loadSwitches() {
     <style>
       .switch-row { display:flex; justify-content:space-between; align-items:center; gap:14px; padding:12px 0; border-bottom:1px solid var(--glass-border); cursor:pointer; }
       .switch-row:last-of-type { border-bottom:none; }
-      .hours-row { display:grid; grid-template-columns: 92px auto 1fr auto 1fr; gap:8px; align-items:center; margin-bottom:8px; font-size:14px; }
-      .hours-row input[type=time] { min-width:0; }
-      .hours-closed { display:flex; gap:6px; align-items:center; font-size:13px; }
+      .hours-row { display:grid; grid-template-columns: 1fr auto; grid-template-areas: 'day closed' 'times times'; gap:8px 12px; align-items:center; padding:10px 0; border-bottom:1px solid var(--glass-border); font-size:14px; }
+      .hours-row:last-child { border-bottom:none; }
+      .hours-day { grid-area: day; font-weight:600; }
+      .hours-closed { grid-area: closed; display:flex; gap:6px; align-items:center; font-size:13px; }
+      .hours-times { grid-area: times; display:grid; grid-template-columns: 1fr auto 1fr; gap:10px; align-items:center; }
+      .hours-times input[type=time] { min-width:0; width:100%; }
+      @media (min-width: 640px) {
+        .hours-row { grid-template-columns: 110px auto 1fr; grid-template-areas: 'day closed times'; }
+      }
     </style>
 
     <h1 class="display" style="margin-bottom:6px;">Automatic payment check</h1>
@@ -134,6 +151,8 @@ async function loadSwitches() {
     </div>
   `;
   renderStatusPill();
+  Accordion.build(root, { tools: false });
+  refreshBadges();
 
   root.querySelectorAll('.hours-row').forEach((row) => {
     row.querySelector('.h-closed').addEventListener('change', (e) => {

@@ -56,7 +56,7 @@ function maybeRedirectToOnboarding(isLoggedIn) {
 async function renderNav() {
   const topbarEl = document.getElementById('topbar');
   const tabbarEl = document.getElementById('tabbar');
-  if (!topbarEl && !tabbarEl) return;
+  // Pages with neither bar (e.g. the dish page) still get the desktop sidebar.
 
   // Find out if someone is logged in (fails quietly if not - that's fine, browsing is public)
   let user = null;
@@ -135,6 +135,8 @@ async function renderNav() {
         </a>`;
     }).join('');
   }
+
+  renderSidebar({ user, cartCount, hasUnseenNotifications });
 
   maybeShowInstallBanner();
 
@@ -289,3 +291,74 @@ function closeInstallBanner(el) {
   el.classList.remove('show');
   setTimeout(() => el.remove(), 250);
 }
+
+
+// ---------- Desktop sidebar (shown from 1100px up; phones keep the tab bar) ----------
+const SIDEBAR_LINKS = [
+  { href: 'index.html', label: 'Menu', icon: 'fa-utensils', match: ['', 'index.html', 'item.html'] },
+  { href: 'orders.html', label: 'Orders', icon: 'fa-receipt', match: ['orders.html', 'order.html'] },
+  { href: 'cart.html', label: 'Cart', icon: 'fa-bag-shopping', match: ['cart.html', 'checkout.html'], cart: true },
+  { href: 'favorites.html', label: 'Favorites', icon: 'fa-heart', match: ['favorites.html'] },
+];
+const SIDEBAR_MORE = [
+  { href: 'offers.html', label: 'Offers', icon: 'fa-tags', match: ['offers.html'] },
+  { href: 'rewards.html', label: 'Rewards', icon: 'fa-gift', match: ['rewards.html'] },
+  { href: 'invite.html', label: 'Invite friends', icon: 'fa-user-plus', match: ['invite.html'] },
+  { href: 'support.html', label: 'Support', icon: 'fa-headset', match: ['support.html'] },
+  { href: 'help.html', label: 'Help & FAQ', icon: 'fa-circle-question', match: ['help.html', 'about.html'] },
+  { href: 'account.html', label: 'Profile', icon: 'fa-user', match: ['account.html', 'addresses.html'] },
+];
+
+function renderSidebar({ user, cartCount, hasUnseenNotifications }) {
+  let el = document.getElementById('desk-sidebar');
+  if (!el) {
+    el = document.createElement('aside');
+    el.id = 'desk-sidebar';
+    el.className = 'desk-sidebar';
+    el.setAttribute('aria-label', 'Main navigation');
+    document.body.appendChild(el);
+  }
+  document.body.classList.add('has-sidebar');
+  const page = currentPage();
+  const link = (l) => `
+    <a href="${l.href}" class="side-link ${l.match.includes(page) ? 'active' : ''}">
+      <i class="fa-solid ${l.icon}"></i><span>${l.label}</span>
+      ${l.cart && cartCount > 0 ? `<b class="side-count">${cartCount}</b>` : ''}
+    </a>`;
+  const initials = user ? user.name.trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join('').toUpperCase() : '';
+
+  el.innerHTML = `
+    <a href="index.html" class="side-brand"><span class="side-logo"><i class="fa-solid fa-bowl-food"></i></span><span class="display">VC Kitchen</span></a>
+    <nav class="side-nav">
+      ${SIDEBAR_LINKS.map(link).join('')}
+      <p class="side-heading">More</p>
+      ${SIDEBAR_MORE.map(link).join('')}
+    </nav>
+    <div class="side-foot">
+      <div class="side-tools">
+        <button type="button" class="side-tool" id="side-bell" aria-label="Notifications"><i class="fa-solid fa-bell"></i>${hasUnseenNotifications ? '<span class="bell-dot"></span>' : ''}</button>
+        <button type="button" class="side-tool theme-toggle-btn" data-theme-toggle aria-label="Toggle dark / light theme">
+          <i class="fa-solid fa-moon theme-icon-dark"></i><i class="fa-solid fa-sun theme-icon-light"></i>
+        </button>
+        ${user?.role === 'admin' ? '<a href="/admin" class="side-tool" aria-label="Admin"><i class="fa-solid fa-screwdriver-wrench"></i></a>' : ''}
+      </div>
+      ${user
+        ? `<a href="account.html" class="side-user"><span class="side-avatar">${initials}</span><span class="side-user-text"><strong>${user.name.replace(/</g, '&lt;')}</strong><small>View profile</small></span></a>`
+        : '<a href="login.html" class="btn btn-primary btn-block">Log in</a>'}
+    </div>`;
+  document.getElementById('side-bell').addEventListener('click', () => { window.location.href = 'notifications.html'; });
+}
+
+// Keep the sidebar's cart badge in step with the cart.
+window.addEventListener('cart:changed', async () => {
+  const badge = document.querySelector('.side-link[href="cart.html"] .side-count');
+  let count = 0;
+  try {
+    const me = await api.get('/auth/me');
+    if (me.user) count = ((await api.get('/cart')).cart.items || []).reduce((n, i) => n + i.quantity, 0);
+  } catch (e) { count = window.GuestCart ? GuestCart.count() : 0; }
+  const link = document.querySelector('.side-link[href="cart.html"]');
+  if (!link) return;
+  if (badge) badge.remove();
+  if (count > 0) link.insertAdjacentHTML('beforeend', `<b class="side-count">${count}</b>`);
+});

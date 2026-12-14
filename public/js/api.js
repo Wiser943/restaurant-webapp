@@ -15,7 +15,15 @@ async function apiRequest(path, options = {}) {
   try { data = await res.json(); } catch (e) { /* no body */ }
 
   if (!res.ok) {
-    throw new Error(data.message || 'Something went wrong. Please try again.');
+    const err = new Error(data.message || 'Something went wrong. Please try again.');
+    err.status = res.status;
+    throw err;
+  }
+  // Anything that changes the cart tells the page (the desktop cart panel and
+  // the badge listen for this), except favourites which live under /cart too.
+  const method = (options.method || 'GET').toUpperCase();
+  if (method !== 'GET' && path.startsWith('/cart') && !path.startsWith('/cart/favorites')) {
+    window.dispatchEvent(new CustomEvent('cart:changed'));
   }
   return data;
 }

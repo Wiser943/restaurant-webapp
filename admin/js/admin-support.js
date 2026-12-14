@@ -1,264 +1,250 @@
-// Logic for the admin support inbox page.
-//
-// Restructured to add a Suppliers (rider) inbox alongside the existing
-// customer inbox — same thread UI, same real-time/push behavior, just
-// scoped by an "audience" toggle above the existing status tabs. Everything
-// that already worked for customers (status tabs, resolve, assign delivery,
-// real-time push-to-top-of-list) is untouched for that audience; supplier
-// threads just hide the one action ("Assign delivery") that doesn't apply
-// to a conversation that isn't about a specific order.
+// Admin support inbox: a conversation list on the left, the chat on the right
+// (one at a time on phones, like a messaging app). Customers and riders each
+// have their own list; both use the same chat (ChatUI).
 
-let conversations = [];
-let activeUserId = new URLSearchParams(window.location.search).get('userId') || null;
-let activeMessages = [];
 let adminUser = null;
-let activeTab = 'all';
+let lists = { customer: [], supplier: [] };
+let audience = new URLSearchParams(window.location.search).get('audience') === 'supplier' ? 'supplier' : 'customer';
+let filter = 'all';
+let query = '';
+let activeUserId = new URLSearchParams(window.location.search).get('userId') || null;
+let chat = null;
 let suppliers = [];
 
-// 'customer' = the existing customer support inbox. 'supplier' = the new
-// rider inbox. Persisted in the URL so a reload / shared link keeps you on
-// the same tab.
-let activeAudience = new URLSearchParams(window.location.search).get('audience') === 'supplier' ? 'supplier' : 'customer';
-
-const AUDIENCES = [
-  { key: 'customer', label: 'Customers', icon: 'fa-user' },
-  { key: 'supplier', label: 'Suppliers', icon: 'fa-motorcycle' },
-];
-
-const TABS = [
+const FILTERS = [
   { key: 'all', label: 'All' },
-  { key: 'open', label: 'Open' },
-  { key: 'pending', label: 'Pending' },
-  { key: 'resolved', label: 'Resolved' },
+  { key: 'open', label: 'Unread' },
+  { key: 'pending', label: 'Needs reply' },
+  { key: 'resolved', label: 'Replied' },
 ];
+
+const CANNED = [
+  { icon: 'fa-hand', label: 'On it', text: "Thanks for reaching out. We're looking into it now." },
+  { icon: 'fa-receipt', label: 'Order number?', text: 'Could you share your order number so we can check?' },
+  { icon: 'fa-motorcycle', label: 'On the way', text: 'Your order is on its way to you.' },
+  { icon: 'fa-circle-check', label: 'Sorted', text: "Sorry about that. We've sorted it out." },
+  { icon: 'fa-heart', label: 'Anything else?', text: 'Is there anything else we can help with?' },
+];
+
+function bucket(c) {
+  if (c.unreadCount > 0) return 'open';
+  if (c.lastSender !== 'admin') return 'pending';
+  return 'resolved';
+}
 
 async function loadSupport() {
   adminUser = await requireAdmin();
   if (!adminUser) return;
 
-  renderAudienceTabs();
-  renderTabs();
-  await fetchAndRenderConversations();
-  api.get('/admin/suppliers').then((d) => { suppliers = d.suppliers; }).catch(() => {});
+  const app = document.getElementById('cx-app');
+  ChatUI.fit(app, 12);
+  document.addEventListener('click', () => { const m = document.getElementById('cx-menu'); if (m) m.hidden = true; });
+  showWelcome();
 
-  if (activeUserId) await openConversation(activeUserId);
+  document.getElementById('search').addEventListener('input', (e) => { query = e.target.value.trim().toLowerCase(); renderList(); });
 
-  document.getElementById('chat-send').addEventListener('click', sendReply);
-  const chatInput = document.getElementById('chat-input');
-  chatInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      sendReply();
-    }
-  });
-  chatInput.addEventListener('input', () => autoGrow(chatInput));
+  await refreshLists();
 
-  // Live updates: new messages from EITHER audience arrive over the same
-  // socket event — we just re-fetch whichever list is currently open, so a
-  // customer message pinging in while you're on the Suppliers tab quietly
-  // updates that badge/count next time you switch, without interrupting you.
+  // Opened from a push notification: ?userId=...  (find which inbox it's in)
+  if (activeUserId) {
+    const inCustomers = lists.customer.some((c) => c.user._id === activeUserId);
+    const inSuppliers = lists.supplier.some((c) => c.user._id === activeUserId);
+    if (!inCustomers && inSuppliers) audience = 'supplier';
+    renderAudience();
+    renderList();
+    openConversation(activeUserId);
+  }
+
+  api.get('/admin/suppliers').then((d) => { suppliers = d.suppliers || []; }).catch(() => {});
+
   const socket = getSocket();
   socket.emit('join:admin');
   socket.on('support:message', (msg) => {
-    fetchAndRenderConversations();
-    const msgUserId = typeof msg.user === 'string' ? msg.user : msg.user?._id;
-    if (msgUserId === activeUserId) {
-      activeMessages.push(msg);
-      renderThread();
-    }
-    if (msg.sender === 'customer' || msg.sender === 'supplier') Sound.ping();
+    refreshLists();
+    const owner = typeof msg.user === 'string' ? msg.user : msg.user?._id;
+    if (chat && owner === activeUserId) chat.receive(msg);
+    else if (msg.sender !== 'admin' && window.Sound && Sound.ping) Sound.ping();
   });
+
+  // Safety net where sockets can't connect: keep the list fresh.
+  pollWhileVisible(refreshLists, 6000);
 }
 
-function renderAudienceTabs() {
-  const wrap = document.getElementById('audience-tabs-wrap');
-  wrap.innerHTML = `
-    <div class="inbox-tabs" style="margin-bottom: 10px;">
-      ${AUDIENCES.map((a) => `
-        <button class="inbox-tab ${activeAudience === a.key ? 'active' : ''}" data-key="${a.key}">
-          <i class="fa-solid ${a.icon}"></i> ${a.label}
-        </button>`).join('')}
-    </div>`;
-  wrap.querySelectorAll('.inbox-tab').forEach((btn) => {
-    btn.addEventListener('click', () => switchAudience(btn.dataset.key));
-  });
+async function refreshLists() {
+  try {
+    const [c, s] = await Promise.all([api.get('/admin/support?role=customer'), api.get('/admin/support?role=supplier')]);
+    lists.customer = c.conversations;
+    lists.supplier = s.conversations;
+  } catch (e) { /* keep the old list */ }
+  renderAudience();
+  renderFilters();
+  renderList();
 }
 
-async function switchAudience(key) {
-  if (key === activeAudience) return;
-  activeAudience = key;
-  activeTab = 'all';
-  activeUserId = null;
-  activeMessages = [];
-  history.replaceState(null, '', `support.html?audience=${activeAudience}`);
+function unreadTotal(role) { return lists[role].reduce((n, c) => n + (c.unreadCount || 0), 0); }
 
-  renderAudienceTabs();
-  renderTabs();
-
-  // Reset the thread panel back to its empty state
-  document.getElementById('thread-header').style.display = 'none';
-  document.getElementById('thread-input-bar').style.display = 'none';
-  document.getElementById('thread-order-wrap').innerHTML = '';
-  document.getElementById('thread-actions-wrap').innerHTML = '';
-  document.getElementById('chat-scroll').innerHTML = `<p class="helper-text">Pick a conversation on the left.</p>`;
-
-  await fetchAndRenderConversations();
+function renderAudience() {
+  const el = document.getElementById('audience');
+  const items = [{ key: 'customer', label: 'Customers', icon: 'fa-user' }, { key: 'supplier', label: 'Riders', icon: 'fa-motorcycle' }];
+  el.innerHTML = items.map((a) => {
+    const n = unreadTotal(a.key);
+    return `<button type="button" class="${audience === a.key ? 'active' : ''}" data-key="${a.key}"><i class="fa-solid ${a.icon}"></i> ${a.label}${n ? ` <span class="cx-count">${n}</span>` : ''}</button>`;
+  }).join('');
+  el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => switchAudience(b.dataset.key)));
 }
 
-function conversationBucket(c) {
-  if (c.unreadCount > 0) return 'open';
-  if (c.lastSender === 'admin') return 'resolved';
-  return 'pending';
+function renderFilters() {
+  const el = document.getElementById('filters');
+  const list = lists[audience];
+  el.innerHTML = FILTERS.map((f) => {
+    const n = f.key === 'all' ? 0 : list.filter((c) => bucket(c) === f.key).length;
+    return `<button type="button" class="cx-chip ${filter === f.key ? 'active' : ''}" data-key="${f.key}">${f.label}${n && f.key !== 'resolved' ? ` <b>${n}</b>` : ''}</button>`;
+  }).join('');
+  el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { filter = b.dataset.key; renderFilters(); renderList(); }));
 }
 
-function renderTabs() {
-  const wrap = document.getElementById('inbox-tabs-wrap');
-  wrap.innerHTML = `
-    <div class="inbox-tabs">
-      ${TABS.map((t) => {
-        const count = t.key === 'all' ? conversations.length : conversations.filter((c) => conversationBucket(c) === t.key).length;
-        return `<button class="inbox-tab ${activeTab === t.key ? 'active' : ''}" data-key="${t.key}">${t.label}${t.key !== 'all' && count ? `<span class="count">${count}</span>` : ''}</button>`;
-      }).join('')}
-    </div>`;
-  wrap.querySelectorAll('.inbox-tab').forEach((btn) => {
-    btn.addEventListener('click', () => { activeTab = btn.dataset.key; renderTabs(); renderConvoList(); });
-  });
+function switchAudience(key) {
+  if (key === audience) return;
+  audience = key;
+  filter = 'all';
+  closeConversation();
+  history.replaceState(null, '', `support.html?audience=${audience}`);
+  renderAudience();
+  renderFilters();
+  renderList();
 }
 
-async function fetchAndRenderConversations() {
-  const data = await api.get(`/admin/support?role=${activeAudience}`);
-  conversations = data.conversations;
-  renderTabs();
-  renderConvoList();
-}
-
-function initials(name) {
-  return (name || 'C').split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase();
-}
-
-function renderConvoList() {
-  const list = document.getElementById('convo-list');
-  const visible = activeTab === 'all' ? conversations : conversations.filter((c) => conversationBucket(c) === activeTab);
-  const emptyLabel = activeAudience === 'supplier' ? 'No rider conversations here.' : 'No conversations here.';
-
-  if (!visible.length) {
-    list.innerHTML = `<p class="helper-text">${emptyLabel}</p>`;
+function renderList() {
+  const el = document.getElementById('convo-list');
+  let rows = lists[audience];
+  if (filter !== 'all') rows = rows.filter((c) => bucket(c) === filter);
+  if (query) {
+    rows = rows.filter((c) => `${c.user.name || ''} ${c.user.phone || ''} ${c.user.email || ''} ${c.lastMessage || ''}`.toLowerCase().includes(query));
+  }
+  if (!rows.length) {
+    el.innerHTML = `<p class="cx-list-empty">${query ? 'No conversations match your search.' : audience === 'supplier' ? 'No rider conversations yet.' : 'No conversations here.'}</p>`;
     return;
   }
+  el.innerHTML = rows.map((c) => `
+    <button type="button" class="cx-convo ${c.user._id === activeUserId ? 'active' : ''} ${c.unreadCount ? 'unread' : ''}" data-id="${c.user._id}">
+      <span class="cx-avatar">${ChatUI.esc(ChatUI.initials(c.user.name))}</span>
+      <span class="cx-convo-main">
+        <span class="cx-convo-top"><p class="cx-convo-name">${ChatUI.esc(c.user.name || (audience === 'supplier' ? 'Rider' : 'Customer'))}</p><span class="cx-convo-time">${ChatUI.shortWhen(c.lastAt)}</span></span>
+        <span class="cx-convo-bottom"><p class="cx-convo-preview">${c.lastSender === 'admin' ? 'You: ' : ''}${ChatUI.esc(c.lastMessage)}</p>${c.unreadCount ? `<span class="cx-badge">${c.unreadCount}</span>` : ''}</span>
+      </span>
+    </button>`).join('');
+  el.querySelectorAll('.cx-convo').forEach((row) => row.addEventListener('click', () => openConversation(row.dataset.id)));
+}
 
-  list.innerHTML = visible.map((c) => `
-    <div class="card convo-row ${c.user._id === activeUserId ? 'active' : ''}" data-id="${c.user._id}" style="display:flex; align-items:center; gap:10px;">
-      <div class="convo-avatar">${initials(c.user.name)}</div>
-      <div style="flex:1; min-width:0;">
-        <p class="convo-name">${c.user.name || (activeAudience === 'supplier' ? 'Rider' : 'Customer')}</p>
-        <p class="convo-preview">${c.lastSender === 'admin' ? 'You: ' : ''}${c.lastMessage}</p>
-      </div>
-      ${c.unreadCount > 0 ? `<span class="tab-count" style="position:static;">${c.unreadCount}</span>` : ''}
+function showWelcome() {
+  const pane = document.getElementById('thread-pane');
+  pane.innerHTML = `<div class="cx-welcome"><i class="fa-regular fa-comments"></i><p style="margin:0; font-size:15px;">Pick a conversation to start replying.</p></div>`;
+}
+
+function closeConversation() {
+  if (chat) { chat.destroy(); chat = null; }
+  activeUserId = null;
+  document.getElementById('cx-app').dataset.view = 'list';
+  showWelcome();
+}
+
+function openConversation(userId) {
+  const convo = lists[audience].find((c) => c.user._id === userId);
+  if (chat) { chat.destroy(); chat = null; }
+  activeUserId = userId;
+  document.getElementById('cx-app').dataset.view = 'thread';
+  history.replaceState(null, '', `support.html?audience=${audience}&userId=${userId}`);
+  renderList();
+
+  const pane = document.getElementById('thread-pane');
+  const thisUser = userId;
+  chat = ChatUI.create(pane, {
+    me: 'admin',
+    placeholder: 'Reply…',
+    quick: CANNED,
+    orderAttach: true,
+    emptyText: 'No messages yet.',
+    fetchThread: (after) => api.get(`/admin/support/${userId}${after ? `?after=${encodeURIComponent(after)}` : ''}`),
+    send: ({ message, orderNumber }) => api.post(`/admin/support/${userId}`, { message, orderNumber }),
+    onChange: (msgs) => { if (thisUser === activeUserId) updateOrderStrip(msgs); },
+    onSent: () => refreshLists(),
+  });
+  renderThreadHead(convo);
+  chat.load().then(() => refreshLists()); // opening marks it read, so refresh the badges
+}
+
+function renderThreadHead(convo) {
+  const user = convo?.user || { name: audience === 'supplier' ? 'Rider' : 'Customer' };
+  const head = chat.slot('head');
+  const showAssign = audience === 'customer';
+  head.innerHTML = `
+    <button type="button" class="cx-icon-btn cx-back" id="cx-back" aria-label="Back to conversations"><i class="fa-solid fa-chevron-left"></i></button>
+    <span class="cx-avatar">${ChatUI.esc(ChatUI.initials(user.name))}</span>
+    <div class="cx-head-text">
+      <p class="cx-head-title">${ChatUI.esc(user.name || '')}${audience === 'supplier' ? ' · Rider' : ''}</p>
+      <p class="cx-head-sub">${ChatUI.esc(user.phone || user.email || '')}</p>
     </div>
-  `).join('');
-
-  list.querySelectorAll('.convo-row').forEach((row) => {
-    row.addEventListener('click', () => openConversation(row.dataset.id));
+    ${user.phone ? `<a class="cx-icon-btn" href="tel:${ChatUI.esc(user.phone.replace(/[^\d+]/g, ''))}" aria-label="Call"><i class="fa-solid fa-phone"></i></a>` : ''}
+    <button type="button" class="cx-icon-btn" id="cx-more" aria-label="More"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+    <div class="cx-menu" id="cx-menu" hidden>
+      <button type="button" id="m-resolve"><i class="fa-solid fa-check"></i> Mark as resolved</button>
+      ${showAssign ? '<button type="button" id="m-assign"><i class="fa-solid fa-motorcycle"></i> Assign delivery</button>' : ''}
+      <button type="button" id="m-details"><i class="fa-regular fa-id-card"></i> Contact details</button>
+    </div>`;
+  const menu = document.getElementById('cx-menu');
+  document.getElementById('cx-back').addEventListener('click', closeConversation);
+  document.getElementById('cx-more').addEventListener('click', (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; });
+  document.getElementById('m-resolve').addEventListener('click', resolveThread);
+  if (showAssign) document.getElementById('m-assign').addEventListener('click', assignDeliveryFlow);
+  document.getElementById('m-details').addEventListener('click', () => {
+    UI.alert(`${ChatUI.esc(user.email || 'No email on file')}${user.phone ? `<br>${ChatUI.esc(user.phone)}` : ''}`, { title: audience === 'supplier' ? 'Rider details' : 'Customer details' });
   });
 }
 
-async function openConversation(userId) {
-  activeUserId = userId;
-  history.replaceState(null, '', `support.html?audience=${activeAudience}&userId=${userId}`);
-  renderConvoList();
-
-  document.getElementById('thread-input-bar').style.display = 'flex';
-
-  const convo = conversations.find((c) => c.user._id === userId);
-  const header = document.getElementById('thread-header');
-  header.style.display = 'flex';
-  header.style.alignItems = 'center';
-  header.style.gap = '10px';
-  header.innerHTML = convo ? `
-    <div class="convo-avatar">${initials(convo.user.name)}</div>
-    <div>
-      <p style="margin:0 0 4px; font-weight:600;">${convo.user.name}${activeAudience === 'supplier' ? ' · Rider' : ''}</p>
-      <p class="helper-text" style="margin:0;">${convo.user.phone || convo.user.email || ''}</p>
-    </div>
-  ` : '';
-
-  const data = await api.get(`/admin/support/${userId}`);
-  activeMessages = data.messages;
-  renderThread();
-  renderThreadOrderCard();
-  renderThreadActions();
-  fetchAndRenderConversations(); // refresh unread badges now that we've read this thread
+async function resolveThread() {
+  const ok = await UI.confirm('Send a closing note and mark this conversation as resolved?', { title: 'Resolve conversation', confirmText: 'Resolve' });
+  if (!ok) return;
+  try {
+    await api.post(`/admin/support/${activeUserId}`, { message: "Thanks for reaching out. We're marking this as resolved. Let us know if anything else comes up!" });
+    chat.load();
+    refreshLists();
+  } catch (err) {
+    UI.toast(err.message, { type: 'danger' });
+  }
 }
 
-function latestOrderNumber() {
-  const withOrder = [...activeMessages].reverse().find((m) => m.orderNumber);
+function latestOrderNumber(msgs) {
+  const withOrder = [...(msgs || [])].reverse().find((m) => m.orderNumber);
   return withOrder?.orderNumber || null;
 }
 
-async function renderThreadOrderCard() {
-  const wrap = document.getElementById('thread-order-wrap');
-  const orderNumber = latestOrderNumber();
-  if (!orderNumber) { wrap.innerHTML = ''; return; }
-
+let stripFor = null;
+async function updateOrderStrip(msgs) {
+  if (!chat) return;
+  const banner = chat.slot('banner');
+  const orderNumber = latestOrderNumber(msgs);
+  if (!orderNumber) { banner.innerHTML = ''; stripFor = null; return; }
+  if (stripFor === orderNumber) return;
+  stripFor = orderNumber;
   let order = null;
-  try {
-    const data = await api.get(`/admin/orders?orderNumber=${encodeURIComponent(orderNumber)}`);
-    order = data.orders?.[0];
-  } catch (e) { /* ignore */ }
-  if (!order) { wrap.innerHTML = ''; return; }
-
-  const deliveryBadge = order.delivery?.mode === 'CHOWDECK_RELAY'
-    ? `<span class="badge badge-pending" style="margin-left:8px;"><i class="fa-solid fa-motorcycle"></i> Chowdeck Relay</span>`
-    : `<span class="badge badge-approved" style="margin-left:8px;"><i class="fa-solid fa-shop"></i> In-house</span>`;
-
-  wrap.innerHTML = `
-    <div class="card order-status-card">
-      <div class="order-status-thumb"><i class="fa-solid fa-receipt"></i></div>
-      <div class="order-status-info">
-        <p class="order-status-title">Order #${order.orderNumber} ${deliveryBadge}</p>
-        <p class="order-status-sub">${order.items.map((i) => `${i.quantity} × ${i.name}`).join(', ')}</p>
-      </div>
-      <span class="price" style="font-family:var(--font-mono);">${currency(order.totalAmount)}</span>
+  try { order = (await api.get(`/admin/orders?orderNumber=${encodeURIComponent(orderNumber)}`)).orders?.[0]; } catch (e) { /* ignore */ }
+  if (!order || !chat) { banner.innerHTML = ''; return; }
+  const mode = order.delivery?.mode === 'CHOWDECK_RELAY'
+    ? '<span class="badge badge-pending"><i class="fa-solid fa-motorcycle"></i> Chowdeck</span>'
+    : '<span class="badge badge-approved"><i class="fa-solid fa-shop"></i> In-house</span>';
+  banner.innerHTML = `
+    <div class="cx-order-mini">
+      <i class="fa-solid fa-receipt" style="color:var(--orange);"></i>
+      <strong>#${ChatUI.esc(order.orderNumber)}</strong>
+      <span class="grow">${order.items.map((i) => `${i.quantity} × ${ChatUI.esc(i.name)}`).join(', ')}</span>
+      ${mode}
+      <strong style="font-family:var(--font-mono);">${currency(order.totalAmount)}</strong>
     </div>`;
-}
-
-function renderThreadActions() {
-  const wrap = document.getElementById('thread-actions-wrap');
-  // "Assign delivery" only makes sense for a customer conversation tied to
-  // an order — a rider's own support thread isn't about assigning anyone.
-  const showAssign = activeAudience === 'customer';
-
-  wrap.innerHTML = `
-    <div style="display:flex; gap:10px; margin-top:10px; flex-wrap:wrap;">
-      <button class="btn btn-primary btn-sm" id="resolve-btn"><i class="fa-solid fa-check"></i> Resolve</button>
-      ${showAssign ? `<button class="btn btn-ghost btn-sm" id="assign-btn"><i class="fa-solid fa-motorcycle"></i> Assign delivery</button>` : ''}
-      <button class="btn btn-ghost btn-sm" id="more-btn"><i class="fa-solid fa-ellipsis"></i> More</button>
-    </div>`;
-
-  document.getElementById('resolve-btn').addEventListener('click', async () => {
-    const ok = await UI.confirm('Send a closing note and mark this conversation as resolved?', { title: 'Resolve conversation', confirmText: 'Resolve' });
-    if (!ok) return;
-    await api.post(`/admin/support/${activeUserId}`, { message: "Thanks for reaching out — we're marking this as resolved. Let us know if anything else comes up!" });
-    fetchAndRenderConversations();
-    openConversation(activeUserId);
-  });
-
-  if (showAssign) {
-    document.getElementById('assign-btn').addEventListener('click', assignDeliveryFlow);
-  }
-
-  document.getElementById('more-btn').addEventListener('click', async () => {
-    const convo = conversations.find((c) => c.user._id === activeUserId);
-    await UI.alert(`${convo?.user?.email || 'No email on file'}${convo?.user?.phone ? `<br>${convo.user.phone}` : ''}`, { title: activeAudience === 'supplier' ? 'Rider details' : 'Customer details' });
-  });
 }
 
 async function assignDeliveryFlow() {
-  const orderNumber = latestOrderNumber();
-  if (!orderNumber) {
-    UI.toast('No order referenced in this conversation yet.', { type: 'danger' });
-    return;
-  }
+  const orderNumber = latestOrderNumber(chat.messages);
+  if (!orderNumber) { UI.toast('No order referenced in this conversation yet.', { type: 'danger' }); return; }
   if (!suppliers.length) {
     await UI.alert('No delivery riders yet. Add one from Settings → Delivery staff.', { title: 'No riders available' });
     return;
@@ -272,63 +258,6 @@ async function assignDeliveryFlow() {
     UI.toast(`Assigned to ${suppliers[0].name}`, { type: 'success' });
   } catch (err) {
     UI.toast(err.message, { type: 'danger' });
-  }
-}
-
-function renderThread() {
-  const scroll = document.getElementById('chat-scroll');
-  if (!activeMessages.length) {
-    scroll.innerHTML = `<p class="helper-text">No messages yet.</p>`;
-    return;
-  }
-
-  scroll.innerHTML = activeMessages.map((m) => {
-    const mine = m.sender === 'admin';
-    const time = new Date(m.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-    return `
-      <div class="chat-bubble-row ${mine ? 'mine' : ''}">
-        <div class="chat-bubble">
-          ${m.orderNumber ? `<span class="chat-order-tag"><i class="fa-solid fa-receipt"></i> Order #${m.orderNumber}</span><br/>` : ''}
-          ${escapeHtml(m.message)}
-          <span class="chat-meta">${mine ? 'You' : m.senderName}${m.sender === 'supplier' ? ' · Rider' : ''} · ${time}</span>
-        </div>
-      </div>`;
-  }).join('');
-  scroll.scrollTop = scroll.scrollHeight;
-}
-
-function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
-}
-
-function autoGrow(textarea) {
-  textarea.style.height = 'auto';
-  textarea.style.height = `${textarea.scrollHeight}px`;
-}
-
-async function sendReply() {
-  if (!activeUserId) return;
-  const input = document.getElementById('chat-input');
-  const orderRefInput = document.getElementById('order-ref-input');
-  const text = input.value.trim();
-  if (!text) return;
-
-  input.disabled = true;
-  try {
-    const data = await api.post(`/admin/support/${activeUserId}`, {
-      message: text,
-      orderNumber: orderRefInput.value.trim() || undefined,
-    });
-    activeMessages.push(data.message);
-    input.value = '';
-    input.style.height = 'auto';
-    renderThread();
-    fetchAndRenderConversations();
-  } finally {
-    input.disabled = false;
-    input.focus();
   }
 }
 

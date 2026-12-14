@@ -39,6 +39,26 @@ async function createThreadMessage({ user, sender, senderName, message, orderNum
   });
 }
 
+// Loads a thread. With ?after=<ISO time> only newer messages come back, so
+// the chat can poll every few seconds without re-downloading everything.
+// `seenUpTo` is the time of this person's latest message the OTHER side has
+// opened; the chat uses it to draw "read" ticks.
+async function loadThread(userId, after, mySender) {
+  const filter = { user: userId };
+  const afterDate = after ? new Date(after) : null;
+  if (afterDate && !Number.isNaN(afterDate.getTime())) filter.createdAt = { $gt: afterDate };
+
+  const seenFilter = mySender === 'admin'
+    ? { user: userId, sender: 'admin', $or: [{ readByCustomer: true }, { readBySupplier: true }] }
+    : { user: userId, sender: mySender, readByAdmin: true };
+
+  const [messages, lastSeen] = await Promise.all([
+    SupportMessage.find(filter).sort({ createdAt: 1 }).limit(500),
+    SupportMessage.findOne(seenFilter).sort({ createdAt: -1 }).select('createdAt'),
+  ]);
+  return { messages, seenUpTo: lastSeen ? lastSeen.createdAt : null };
+}
+
 function requireMessage(req, res) {
   const { message } = req.body;
   if (!message || !message.trim()) {
@@ -53,14 +73,14 @@ function requireMessage(req, res) {
 // GET /api/support
 exports.getMyMessages = async (req, res, next) => {
   try {
-    const messages = await SupportMessage.find({ user: req.user._id }).sort({ createdAt: 1 });
+    const thread = await loadThread(req.user._id, req.query.after, 'customer');
 
     await SupportMessage.updateMany(
       { user: req.user._id, sender: 'admin', readByCustomer: false },
       { readByCustomer: true }
     );
 
-    res.json({ messages });
+    res.json(thread);
   } catch (err) {
     next(err);
   }
@@ -106,14 +126,14 @@ exports.sendMessage = async (req, res, next) => {
 // GET /api/supplier/support
 exports.getMySupplierMessages = async (req, res, next) => {
   try {
-    const messages = await SupportMessage.find({ user: req.user._id }).sort({ createdAt: 1 });
+    const thread = await loadThread(req.user._id, req.query.after, 'supplier');
 
     await SupportMessage.updateMany(
       { user: req.user._id, sender: 'admin', readBySupplier: false },
       { readBySupplier: true }
     );
 
-    res.json({ messages });
+    res.json(thread);
   } catch (err) {
     next(err);
   }
@@ -167,6 +187,7 @@ exports.getConversations = async (req, res, next) => {
           lastMessage: { $first: '$message' },
           lastSender: { $first: '$sender' },
           lastAt: { $first: '$createdAt' },
+          lastOrder: { $first: '$orderNumber' },
           unreadCount: {
             $sum: {
               $cond: [
@@ -203,6 +224,7 @@ exports.getConversations = async (req, res, next) => {
       lastMessage: c.lastMessage,
       lastSender: c.lastSender,
       lastAt: c.lastAt,
+      lastOrder: c.lastOrder || null,
       unreadCount: c.unreadCount,
     }));
 
@@ -217,12 +239,12 @@ exports.getConversations = async (req, res, next) => {
 // way). Marks their messages as read on whichever flag applies to them.
 exports.getConversationMessages = async (req, res, next) => {
   try {
-    const messages = await SupportMessage.find({ user: req.params.userId }).sort({ createdAt: 1 });
+    const thread = await loadThread(req.params.userId, req.query.after, 'admin');
 
     await SupportMessage.updateMany({ user: req.params.userId, sender: 'customer', readByAdmin: false }, { readByAdmin: true });
     await SupportMessage.updateMany({ user: req.params.userId, sender: 'supplier', readByAdmin: false }, { readByAdmin: true });
 
-    res.json({ messages });
+    res.json(thread);
   } catch (err) {
     next(err);
   }
