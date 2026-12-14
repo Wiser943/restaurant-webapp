@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <script>
+    // Apply the saved theme before first paint, so there's no flash of the
+    // wrong theme. Full toggle logic lives in /js/theme.js.
+    (function () {
+      try {
+        if (localStorage.getItem('vck_theme') === 'light') {
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
+      } catch (e) { /* ignore */ }
+    })();
+  </script>
+  <title>Forgot password — VC Kitchen</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#16120e" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+</head>
+<body>
+  <script src="/js/ui.js"></script>
+  <script src="/js/theme.js"></script>
+  <div class="auth-page">
+    <p class="eyebrow">No worries</p>
+    <h1 class="display" style="margin-bottom: 20px;">Reset your password</h1>
+    <form id="forgot-form" class="card auth-card">
+      <p class="helper-text" style="margin:0 0 14px;">Enter the email you signed up with and we'll send you a link to choose a new password.</p>
+      <div class="field">
+        <label for="email">Email</label>
+        <input type="email" id="email" required autocomplete="email" placeholder="you@example.com" />
+      </div>
+      <p class="error-text" id="error-text" style="display:none;"></p>
+      <button type="submit" class="btn btn-primary btn-block" id="submit-btn">Send reset link</button>
+    </form>
+    <div id="sent" class="card auth-card" style="display:none;">
+      <p style="margin:0 0 8px;"><i class="fa-solid fa-envelope-circle-check" style="color:var(--sage);"></i> Check your email</p>
+      <p class="helper-text" id="sent-text" style="margin:0;"></p>
+      <p class="helper-text" style="margin:10px 0 0;">Nothing there? Look in spam, or <a class="link-quiet" href="support.html">message support</a>.</p>
+    </div>
+    <p class="auth-switch"><a href="login.html">← Back to log in</a></p>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script>
+    document.getElementById('forgot-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('submit-btn');
+      const err = document.getElementById('error-text');
+      err.style.display = 'none';
+      btn.disabled = true; btn.textContent = 'Sending…';
+      try {
+        const data = await api.post('/auth/forgot-password', { email: document.getElementById('email').value });
+        document.getElementById('forgot-form').style.display = 'none';
+        document.getElementById('sent-text').textContent = data.message;
+        document.getElementById('sent').style.display = 'block';
+      } catch (e2) {
+        err.textContent = e2.message; err.style.display = 'block';
+        btn.disabled = false; btn.textContent = 'Send reset link';
+      }
+    });
+  </script>
+</body>
+</html>

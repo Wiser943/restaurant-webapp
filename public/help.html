@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem('vck_theme') === 'light') {
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
+      } catch (e) { /* ignore */ }
+    })();
+  </script>
+  <title>Help & FAQ — VC Kitchen</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#16120e" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/profile.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+</head>
+<body>
+  <script src="/js/ui.js"></script>
+  <script src="/js/theme.js"></script>
+  <div id="topbar"></div>
+
+  <div class="container" data-w="read" style="max-width: 520px;">
+    <button class="profile-icon-btn" onclick="history.length > 1 ? history.back() : (location.href = 'account.html')" aria-label="Go back" style="margin-top:12px;"><i class="fa-solid fa-chevron-left"></i></button>
+    <div class="page-head">
+      <h1 class="display">Help &amp; FAQ</h1>
+      <p>Quick answers about ordering, delivery and payment.</p>
+    </div>
+      <section class="faq-group"><h2>Ordering</h2>
+        <details class="card faq-item"><summary>How does ordering work?</summary><div class="faq-answer"><p>Add dishes to your cart, choose a delivery address and place your order. We review every order first, then you get a notification. If you are paying by bank transfer, the account details appear on your order once it is approved.</p></div></details>
+        <details class="card faq-item"><summary>Why is my order "awaiting review"?</summary><div class="faq-answer"><p>The kitchen checks that everything on your order is available and correctly priced before it starts. This usually takes a few minutes. If a price changes, we tell you why before you pay.</p></div></details>
+        <details class="card faq-item"><summary>Can I schedule an order for later?</summary><div class="faq-answer"><p>Yes. At checkout choose <strong>Schedule for later</strong> and pick a time at least 30 minutes ahead and up to a week away.</p></div></details>
+        <details class="card faq-item"><summary>Can I change or cancel an order?</summary><div class="faq-answer"><p>Open the order from <a href="orders.html">Orders</a> to see what can still be changed. For anything else, message us on <a href="support.html">support</a> with your order number and we will help.</p></div></details>
+      </section>
+      <section class="faq-group"><h2>Delivery</h2>
+        <details class="card faq-item"><summary>How is my delivery fee worked out?</summary><div class="faq-answer"><p>From the pin on your saved address. If you live close to the kitchen, delivery is handled by us and is free. Further away, a dispatch rider is booked and you pay the exact rider fare, shown at checkout before you submit.</p></div></details>
+        <details class="card faq-item"><summary>Why do I need to pin my address on the map?</summary><div class="faq-answer"><p>The pin tells us exactly where to deliver and lets us price delivery correctly. Add one from <a href="addresses.html">My Addresses</a>: search for your street, move the map, or tap <strong>Use my current location</strong>. You can save up to two addresses.</p></div></details>
+        <details class="card faq-item"><summary>Location is not working. What can I do?</summary><div class="faq-answer"><p>Your browser may be blocking location. Allow location for this site in your browser settings, or skip it: search for your street or landmark, or just move the map until the pin is on your door.</p></div></details>
+        <details class="card faq-item"><summary>How long will delivery take?</summary><div class="faq-answer"><p>Checkout shows an estimate for your address. It includes cooking time, so busy periods can add a little.</p></div></details>
+      </section>
+      <section class="faq-group"><h2>Payment & offers</h2>
+        <details class="card faq-item"><summary>How do I pay?</summary><div class="faq-answer"><p>By bank transfer after your order is approved. If you are close enough for our own delivery, you can also choose <strong>Pay after delivery</strong> and pay the rider when your food arrives.</p></div></details>
+        <details class="card faq-item"><summary>How do I use a promo code?</summary><div class="faq-answer"><p>Type it into the promo box on the checkout page. Codes can have a minimum order, an expiry date and a limit on how often you can use them. See current codes on the <a href="offers.html">Offers</a> page.</p></div></details>
+      </section>
+      <section class="faq-group"><h2>Your account</h2>
+        <details class="card faq-item"><summary>I forgot my password.</summary><div class="faq-answer"><p>Message us on <a href="support.html">support</a> from another device or with the email on your account and we will help you back in. Once logged in you can change it any time under Profile.</p></div></details>
+        <details class="card faq-item"><summary>How do I turn notifications on or off?</summary><div class="faq-answer"><p>Go to Profile, then Notifications. You can choose order updates and promotions separately.</p></div></details>
+      </section>
+    <div class="card" style="padding:16px; text-align:center;">
+      <p style="margin:0 0 10px; font-weight:600;">Still stuck?</p>
+      <a class="btn btn-primary" href="support.html"><i class="fa-solid fa-comments"></i> Chat with support</a>
+    </div>
+  </div>
+
+  <div id="tabbar"></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/guest-cart.js"></script>
+  <script src="js/push.js"></script>
+  <script src="js/nav.js"></script>
+</body>
+</html>
